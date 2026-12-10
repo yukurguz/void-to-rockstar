@@ -186,6 +186,12 @@ const scenes = [
         run("GROUPS[current.group + 1].need = progress.points + 240;");
         ticks(14);
     }],
+    ["melodies: the title card of a tune, with its ribbon and the listen button", () => { run("progress.done['start/0'] = 3000; recount();"); open("melody/0", false); ticks(4); }],
+    ["melodies: a tune under way, the ribbon shows the lengths, the next key has a bar", () => { open("melody/0", true); solve(5); ticks(2); }],
+    ["melodies: a wrong key in a tune", () => { open("melody/2", true); solve(9); press([61]); ticks(1); }],
+    ["melodies: the trainer plays the tune, the ribbon follows", () => { open("melody/14", false); run("playTune(0, steps.length); tuneStep(); tuneStep(); tuneStep(); tuneStep();"); ticks(1); }],
+    ["melodies: a long tune, the steps are one bar on the panel", () => { open("melody/6", true); solve(40); ticks(2); }],
+    ["own melody: no clip to read yet", () => { open("ownmelody/0", false); ticks(4); }],
 ];
 
 // DANCE=<style> in the environment shows the dance of that style instead:

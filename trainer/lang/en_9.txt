@@ -1,0 +1,57 @@
+2820	The Listen button plays the melody. Blue key: now. Bar on a key: next. The ribbon above shows note lengths.
+2821	In Ableton: turn on the metronome, press record and play this melody into a clip. Then hear where you rush.
+2822	Melodies
+2823	Korobeiniki from Tetris: start
+2824	The Tetris melody is the Russian folk song Korobeiniki. The first phrase: four bars in A minor, white keys only.
+2825	Korobeiniki from Tetris: second half
+2826	The second phrase starts higher and comes back down to A. Its first note, D, is long: let it ring.
+2827	Korobeiniki from Tetris: in full
+2828	Both phrases in a row, as in the game. Slowly and evenly first: speed comes by itself once fingers know the way.
+2829	Ode to Joy: question
+2830	The theme from the Ninth Symphony of Beethoven. It moves by neighbouring white keys: five fingers rest on five keys from C.
+2831	Ode to Joy: answer
+2832	The same phrase with another ending: the melody comes home, to C. Question and answer is the most common way to build a melody.
+2833	Ode to Joy: middle
+2834	The middle of the hymn: the melody leaves home. Here come quick notes and a leap down to G.
+2835	Ode to Joy: in full
+2836	The whole hymn: question, answer, middle, answer again. The last phrase enters before the beat: a long E is held over the bar line.
+2837	Jingle Bells: start
+2838	The chorus of the James Pierpont song, 1857. Almost all of the first phrase is one note, E: rhythm matters here, not keys.
+2839	Jingle Bells: middle
+2840	The second phrase stays on F and steps down to D. It ends on a long D and G: they ask to be continued.
+2841	Jingle Bells: ending
+2842	The end of the chorus: it starts like the middle, then the melody steps down home, to a long C.
+2843	Jingle Bells: whole chorus
+2844	The whole chorus, sixteen bars. The start comes twice: after the first time the melody waits, after the second it goes home.
+2845	Mountain King: theme
+2846	The Grieg theme from the music to the play Peer Gynt, here in A minor. It creeps up by steps and twice slides down black keys.
+2847	Mountain King: answer
+2848	The same theme, higher, from E. The black keys here are F sharp and G sharp.
+2849	Mountain King: in full
+2850	The theme and its answer in a row. Grieg starts it soft and slow and speeds it up with every repeat: try the same.
+2851	Fur Elise: start
+2852	The start of the Beethoven piece. The right hand rocks between E and D sharp, then spells the chords A minor and E major by notes.
+2853	Fur Elise: end
+2854	The second half of the theme: the same rocking, then the melody steps down to A.
+2855	Fur Elise: whole theme
+2856	The whole first theme. Three eighths a bar: count one, two, three. Short rests are melody too: in them the hand moves down.
+2857	Drag a MIDI file or a clip with the melody to the trainer track and click the clip. Then open the lesson again.
+2858	Again replays the same part, a repeat gives +
+2859	 points. The right lesson arrow goes to the next clip part.
+2860	This lesson only works inside Ableton: the trainer reads the melody from a clip.
+2861	Parts in this clip: 
+2862	. It has no such part: open a lesson with a lower number.
+2863	No notes in this part of the clip: the melody rests. Try a part nearby.
+2864	Parts in clip: 
+2865	. Here: bars 
+2866	. Blue key: now. Bar on a key: next. Any octave.
+2867	Any melody is learnt this way: put its MIDI clip on the track with the trainer. It takes the upper voice and cuts it into parts of four bars.
+2868	From clip: part 
+2869	From clip: in full
+2870	Your melody
+2871	NO NOTES YET: READ THE LINE HOW
+2872	WRONG NOTE
+2873	STOP
+2874	LISTEN
+2875	. Here: first 200 notes
+2876	NO SOUND: DRUMS HERE

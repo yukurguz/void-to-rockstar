@@ -10,7 +10,7 @@ The whole film with sound: [docs/smk-trainer-promo.mp4](docs/smk-trainer-promo.m
 
 **SMK Trainer** is a Max for Live device. It sits on a track in Ableton Live, hears every note and teaches the keys from zero: it shows which key to press, suggests the chord, sets tasks you can manage and judges your playing honestly, from cacophony to the rank of a virtuoso.
 
-- **1061 lessons on 40 levels**: from the first note to polyphony, the circle of fifths and a finished track.
+- **1087 lessons on 42 levels**: from the first note to polyphony, the circle of fifths and a finished track.
 - **Free play in 67 styles**: classical, house, techno, drum and bass, jazz, soul, jazz-rock and their kin. Every style has a scenery of its own, two dancers of its own, and advice on how to play it and how to make its sound.
 - **A coach and advice**: 27 tasks in free play, and one piece of advice at a time that looks both at your hands and at the project in Ableton.
 - **A verdict on your playing**: a gauge from noise up to two ranks above "cosmos". A combo earns points, cacophony costs them.
@@ -45,7 +45,7 @@ The controller and note numbers were measured on one keyboard. Another unit or f
 
 A Max for Live device (a MIDI effect) that goes on the keys track. It needs Ableton Live Suite, or Max for Live bought separately.
 
-- **One path**: 40 levels, 1061 lessons, from the first notes to polyphony, the circle of fifths and a finished track. Playing alternates with sound design and with Ableton itself. The order is the `PATH` list in [smk_trainer.js](trainer/smk_trainer.js).
+- **One path**: 42 levels, 1087 lessons, from the first notes to polyphony, the circle of fifths and a finished track. Playing alternates with sound design and with Ableton itself. The order is the `PATH` list in [smk_trainer.js](trainer/smk_trainer.js).
 - **Short levels** introduce a subject in 5 to 15 lessons; **long ones** drill one skill in 40: notes, black keys, intervals, chords, progressions, inversions, bass with a chord, two hands, keys, seventh chords, scales, beats, synth knobs, effects, genre tempos, Live's synths, the sequencer, composition, the methods of four artists, rare chords, chromatics, polyphony.
 - **Live's synths**: Analog, Operator, Wavetable, Meld, Electric, Collision, Tension and Simpler, then one sound on different synths and layers of two and three instruments in a Rack.
 - **The sequencer**: clip and grid, pitch, length and force of notes, syncopation, triplets and quantisation, bass, chords and melody drawn with the mouse, variations, Live 12 generators, scenes, recording a loop in layers and step by step. The trainer reads the notes of the open clip.
@@ -59,6 +59,8 @@ A Max for Live device (a MIDI effect) that goes on the keys track. It needs Able
 - **Copies on several tracks** act as one trainer: the lesson, the step, the style and the points are shared, and notes played into any track with a copy are shown and judged by the copy on the screen. Pads on a drum track count for their rhythm in free play.
 - **A look at the project**: in free play the trainer reads the Live Set (devices, track names, clip notes, scenes, the arrangement, the tempo) and says what the track lacks by the measure of the chosen style.
 - **Drills**: 14 lessons that give a new task of the same kind on every run.
+- **Melodies**: whole tunes, taken note by note at your own speed: the tune of Tetris (the Russian folk song Korobeiniki), Ode to Joy, Jingle Bells, In the Hall of the Mountain King, Für Elise. Each comes phrase by phrase and then in full. A ribbon above the keys shows how long every note is, the key after the current one is marked, and the LISTEN button plays the tune. The keys need not be let go between the notes, and evenness is judged by the lengths the notes should have. Only tunes that are in the public domain are built in.
+- **Your own melody**: put a MIDI clip of any tune on the trainer's track (a MIDI file dragged into Ableton becomes one). The trainer reads it, keeps the upper voice and cuts it into lessons of four bars, up to eight parts and the whole clip.
 - **Synths, effects, drums on the pads, Ableton methods, genres**: filter, envelope, oscillators and LFO on Drift; Reverb, Delay, Auto Filter, Saturator, EQ Eight, Compressor, sends and returns; rock, house, hip-hop, trap and breakbeat on the pads; templates, Capture MIDI, automation, Racks and macros, sidechain, export; a "passport" and a beat for fifteen genres.
 - **Missions in Ableton**: the trainer sees what has been done through the Live API: which device is on the track, which way a knob was turned, what the tempo is. If a check fails, the step can be confirmed with the "Done" button.
 - **Points** for a lesson, for playing without mistakes and for an even rhythm. They are saved in a file next to the device and open new levels.

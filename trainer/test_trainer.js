@@ -344,8 +344,10 @@ const LIVE_SOLUTIONS = {
 // One trainer instance. withLive = false stands for a place without the Live API.
 // shared = the Globals of Max, which every device of a Live Set sees; without
 // it the trainer finds no Global, as outside Max.
-function createTrainer(withLive, shared) {
-    const t = { sent: [], rectangles: 0, live: freshLive(), devices: freshDevices() };
+// unseen = the device is on a track that is not the selected one: it is
+// loaded but never painted.
+function createTrainer(withLive, shared, unseen) {
+    const t = { sent: [], rectangles: 0, live: freshLive(), devices: freshDevices(), tasks: [], time: 1000000 };
     const mgraphics = new Proxy({}, {
         get(target, name) {
             if (name === "rectangle") {
@@ -368,8 +370,12 @@ function createTrainer(withLive, shared) {
             return true;
         }
     });
-    function Task() {
-        this.schedule = this.repeat = this.cancel = noop;
+    // A task that is scheduled waits in t.tasks until the test fires it
+    // (t.fire); the ticker, which repeats, is driven by t.ticks as before.
+    function Task(work) {
+        this.repeat = noop;
+        this.schedule = (ms) => { t.tasks.push({ task: this, work, ms: ms || 0, due: t.time + (ms || 0) }); };
+        this.cancel = () => { t.tasks = t.tasks.filter((entry) => entry.task !== this); };
     }
     function File(name, access) {
         this.isopen = access !== "read" || name in files;
@@ -463,6 +469,13 @@ function createTrainer(withLive, shared) {
     t.press = (pitches) => { pitches.forEach((p) => sandbox.note(p, 100)); sandbox.paint(); };
     t.release = (pitches) => { pitches.forEach((p) => sandbox.note(p, 0)); sandbox.paint(); };
     t.releaseAll = () => t.release(t.run("held.slice()"));
+    // Lets the task scheduled first do its work, after the time it asked for.
+    t.fire = () => {
+        const entry = t.tasks.shift();
+        t.time = Math.max(t.time, entry.due);
+        entry.work();
+        return entry.ms;
+    };
     t.ticks = (n) => { for (let i = 0; i < n; i++) { t.time += 83; sandbox.tick(); sandbox.paintedAt = sandbox.clock; } sandbox.paint(); };
     // A deliberate click: the player has waited at least half a second.
     t.click = (button) => {
@@ -500,7 +513,11 @@ function createTrainer(withLive, shared) {
         t.time += 500;
         sandbox.onclick(86 + radius * Math.cos(angle), 85 + radius * Math.sin(angle));
     };
+    if (unseen) {
+        return t;   // it waits for the task that wakes it up
+    }
     sandbox.paint(); // the first paint loads the save file and starts the timer
+    t.tasks.length = 0;     // the wake-up has nothing left to do
     return t;
 }
 
@@ -540,6 +557,10 @@ function solveStep(t) {
     } else if (s.manual) {
         check(t.run("mainAction()") === "ГОТОВО", "manual step without a confirm button");
         t.click("main");
+    } else if (s.tune) {
+        // a note of a tune moves on the moment its key goes down
+        t.press(s.show);
+        t.release(s.show);
     } else {
         t.press(s.show);
         check(t.run("achieved") === true, t.run("current.id") + " step " + before + " (" + s.label + "): its own notes " + s.show + " were rejected");
@@ -554,9 +575,24 @@ function solveStep(t) {
           t.run("current.id") + " step " + before + " (" + s.label + ") did not finish");
 }
 
+// A clip with a tune in it on the trainer's own track: 32 bars, a note on
+// every beat with a lower one under it, which is the accompaniment.
+function clipWithTune(live, bars) {
+    live[OWN + " clip_slots 0"].has_clip = 1;
+    const clip = live[OWN + " clip_slots 0 clip"];
+    for (let beat = 0; beat < bars * 4; beat++) {
+        addNote(clip, 60 + [0, 2, 4, 5, 7, 9, 11, 12][(beat * 3 + Math.floor(beat / 4)) % 8], beat, 0.5);
+        addNote(clip, 48, beat, 0.5);
+    }
+    return clip;
+}
+
 function playLesson(t, id, withMistake) {
     t.live = freshLive(); // every lesson meets Ableton in its default state
     t.devices = freshDevices();
+    if (id.indexOf("ownmelody/") === 0) {
+        clipWithTune(t.live, 32);   // the lessons of this stage read a clip of the player
+    }
     t.run("selectLesson(LESSONS.filter(function (l) { return l.id === '" + id + "'; })[0])");
     check(t.run("phase") === "intro", id + " should be open, got " + t.run("phase"));
     t.box.paint();
@@ -904,7 +940,7 @@ for (let i = 0; i < row.length + 3; i++) {
 check(visited.size === row.length && walker.run("current.group") === row.length - 1, "the stage arrow visited " + visited.size + " stages of " + row.length);
 // ...and NEXT leads from the last lesson of a stage into the stage after it,
 // whether that one is a course or not.
-for (const [from, to] of [["novice", "c-notes"], ["c-notes", "drill"], ["studio", "c-seq"], ["c-seq", "c-inv"]]) {
+for (const [from, to] of [["novice", "c-notes"], ["c-notes", "drill"], ["drill", "melody"], ["melody", "ownmelody"], ["studio", "c-seq"], ["c-seq", "c-inv"]]) {
     walker.run("selectLesson(GROUPS.filter(function (g) { return g.id === '" + from + "'; })[0].lessons.slice(-1)[0])");
     check(walker.run("nextLesson().id") === to + "/0", "after " + from + " the path should go on to " + to + ", got " + walker.run("nextLesson() && nextLesson().id"));
 }
@@ -921,7 +957,7 @@ for (const name of Object.keys(files)) {
     delete files[name];
 }
 const short = createTrainer(true);
-short.run("progress.done = { 'start/0': 150 }; recount(); selectLesson(GROUPS.filter(function (g) { return g.id === 'drill'; })[0].lessons.slice(-1)[0]);");
+short.run("progress.done = { 'start/0': 150 }; recount(); selectLesson(GROUPS.filter(function (g) { return g.id === 'ownmelody'; })[0].lessons.slice(-1)[0]);");
 check(short.run("nextLesson()") === null && short.run("nextStageNeeds()") === 50, "the next stage should be 50 points away, got " + short.run("nextStageNeeds()"));
 for (const name of Object.keys(files)) {
     delete files[name];
@@ -2002,6 +2038,385 @@ free.ticks(40); // lightning strikes during these
 free.ticks(200);
 check(free.run("mood") === 0 && free.run("vibe") === 0, "the mood should settle in silence");
 check(free.run("particles.length") === 0, "particles never expire");
+
+// ---------------------------------------------------------------- melodies
+
+// A tune is taken key by key at the player's own speed. The keys need not be
+// let go between the notes, and how even it went is judged by the lengths the
+// notes should have.
+const singer = createTrainer(true);
+singer.run("progress.done = { 'start/0': 9000 }; recount();");
+function openTune(t, id, start) {
+    t.run("selectLesson(LESSONS.filter(function (l) { return l.id === '" + id + "'; })[0])");
+    t.box.paint();
+    if (start) {
+        t.click("main");
+    }
+}
+const tuneOf = (t) => t.run("steps.map(function (s) { return { pitch: s.show[0], at: s.at, sound: s.sound, span: s.span, tune: !!s.tune }; })");
+
+// What is written down: the tune of Tetris is Korobeiniki, note for note.
+openTune(singer, "melody/0", false);
+check(tuneOf(singer).map((s) => s.pitch).join(" ") === "76 71 72 74 72 71 69 69 72 76 74 72 71 72 74 76 72 69 69",
+      "the first phrase of Korobeiniki is not what it was: " + tuneOf(singer).map((s) => s.pitch).join(" "));
+check(tuneOf(singer).map((s) => s.span).join("") === "2112112112113122224", "the note lengths of Korobeiniki changed: " + tuneOf(singer).map((s) => s.span).join(""));
+// Every tune fills its bars, stays on the keys of the screen and names a speed.
+const TUNE_UNITS = [32, 32, 64, 32, 32, 32, 128, 32, 32, 32, 128, 32, 32, 64, 23, 25, 48];
+const tunes = run("GROUPS.filter(function (g) { return g.id === 'melody'; })[0].lessons.map(function (l) { return { id: l.id, tempo: l.tempo, rhythm: l.rhythm, steps: buildSteps(l).map(function (s) { return { pitch: s.show[0], at: s.at, span: s.span, sound: s.sound, tune: !!s.tune }; }) }; })");
+check(tunes.length === TUNE_UNITS.length, "the melody stage has " + tunes.length + " lessons, the test knows " + TUNE_UNITS.length);
+tunes.forEach((item, index) => {
+    const last = item.steps[item.steps.length - 1];
+    check(item.steps.length >= 8 && item.steps.every((s) => s.tune), item.id + " is not a tune of at least eight notes");
+    check(last.at + last.span === TUNE_UNITS[index], item.id + " is " + (last.at + last.span) + " units long, not " + TUNE_UNITS[index]);
+    check(item.steps.every((s) => s.pitch >= 48 && s.pitch <= 83), item.id + " has a note beyond the keys on the screen");
+    check(item.steps.every((s) => s.sound >= 1 && s.span >= s.sound), item.id + " has a note longer than the time until the next one");
+    check(item.tempo >= 40 && item.tempo <= 200 && item.rhythm >= 1, item.id + " names no speed to be played at");
+});
+
+// Played legato and in time: every key goes down while the one before is
+// still held. No mistake, and the evenness is that of a metronome.
+openTune(singer, "melody/0", true);
+check(singer.run("phase") === "run", "the tune did not start");
+let phrase = tuneOf(singer);
+phrase.forEach((s, i) => {
+    singer.press([s.pitch]);
+    check(singer.run("keyStates()[" + s.pitch + "]") === singer.run("LIME"), "the right key of a tune is not shown as right");
+    if (i > 0 && phrase[i - 1].pitch !== s.pitch) {
+        check(singer.run("keyStates()[" + phrase[i - 1].pitch + "]") === singer.run("LIME"), "the key of the note before turned wrong while it was still held");
+        singer.release([phrase[i - 1].pitch]);
+    } else if (i > 0) {
+        check(singer.run("mistakes") === 0, "a note repeated in a tune was taken for a mistake");
+    }
+    singer.time += s.span * 250;
+    if (phrase[i + 1] && phrase[i + 1].pitch === s.pitch) {
+        singer.release([s.pitch]);  // the same key twice: it has to come up in between
+    }
+});
+check(singer.run("phase") === "done" && singer.run("mistakes") === 0, "a tune played legato did not finish clean: " + singer.run("phase") + ", mistakes " + singer.run("mistakes"));
+check(singer.run("reward.lines.join(' ')").indexOf("РОВНО 100%") >= 0, "a tune in perfect time got no bonus for it: " + singer.run("reward.lines.join(' ')"));
+check(singer.run("tempoPlayed()") === 120, "a tune played at 120 was measured as " + singer.run("tempoPlayed()"));
+singer.releaseAll();
+
+// A tune with black keys and semitones, played legato: the note before still
+// sounds under each new one, and the stage must not take that for clashes.
+openTune(singer, "melody/16", true);
+phrase = tuneOf(singer);
+let lowestVibe = 1;
+phrase.forEach((s, i) => {
+    singer.press([s.pitch]);
+    if (i > 0 && phrase[i - 1].pitch !== s.pitch) {
+        singer.release([phrase[i - 1].pitch]);
+    }
+    singer.ticks(Math.max(1, Math.round(s.span * 250 / 83)));
+    lowestVibe = Math.min(lowestVibe, singer.run("vibe"));
+});
+check(singer.run("phase") === "done" && singer.run("mistakes") === 0, "Fur Elise played legato did not finish clean");
+check(lowestVibe >= 0 && singer.run("mood") >= 0, "a tune played right and legato upset the stage: vibe went down to " + lowestVibe);
+singer.releaseAll();
+
+// The same notes at equal steps, whatever their lengths, are not the tune's rhythm.
+openTune(singer, "melody/0", true);
+phrase = tuneOf(singer);
+phrase.forEach((s) => {
+    singer.press([s.pitch]);
+    singer.release([s.pitch]);
+    singer.time += 300;
+});
+check(singer.run("phase") === "done" && singer.run("reward.lines.join(' ')").indexOf("РОВНО") < 0, "a tune played with all notes equal was called even: " + singer.run("reward.lines.join(' ')"));
+
+// A wrong key is a mistake at once, shown in red, and the tune waits.
+openTune(singer, "melody/3", true);
+phrase = tuneOf(singer);
+singer.press([phrase[0].pitch + 1]);
+check(singer.run("wrong") === true && singer.run("mistakes") === 1 && singer.run("step") === 0, "a wrong key in a tune was not a mistake");
+check(singer.run("keyStates()[" + (phrase[0].pitch + 1) + "]") === singer.run("RED"), "a wrong key in a tune is not shown in red");
+singer.releaseAll();
+check(singer.run("wrong") === false, "the wrong key was let go, but the tune still says wrong");
+// any octave will do
+singer.press([phrase[0].pitch - 12]);
+check(singer.run("step") === 1, "a note of a tune was not taken an octave lower");
+singer.releaseAll();
+
+// The trainer plays the tune itself: every note in its turn, each let go
+// before the next, the whole of it in the time the lesson's speed gives.
+openTune(singer, "melody/14", false);
+check(singer.run("canListen()") === true && singer.run("phase") === "intro", "the title card of a tune offers no listening");
+phrase = tuneOf(singer);
+singer.sent.length = 0;
+singer.tasks.length = 0;
+const startedAt = singer.time;
+singer.click("restart");
+check(singer.run("!!tunePlay") === true && singer.tasks.length === 1, "the listen button did not start the tune");
+singer.box.paint();
+let fired = 0;
+while (singer.tasks.length > 0 && fired < 500) {
+    singer.fire();
+    singer.box.paint();
+    fired++;
+}
+const sounded = singer.sent.filter((m) => m[2] > 0).map((m) => m[1]);
+check(sounded.join(" ") === phrase.map((s) => s.pitch).join(" "), "the trainer played other notes than the tune: " + sounded.join(" "));
+let sounding = null;
+for (const message of singer.sent) {
+    if (message[2] > 0) {
+        check(sounding === null, "a note of the played tune began before the one before was let go");
+        sounding = message[1];
+    } else {
+        check(sounding === message[1], "the played tune let go of a note that was not sounding");
+        sounding = null;
+    }
+}
+check(sounding === null && singer.run("!!tunePlay") === false && singer.run("previewNotes.length") === 0, "the played tune did not end clean");
+const tuneMs = 23 * 60000 / (60 * 4);    // 23 sixteenths at 60 beats a minute
+check(Math.abs(singer.time - startedAt - 500 - tuneMs) < tuneMs * 0.02, "the played tune took " + (singer.time - startedAt - 500) + " ms, expected about " + tuneMs);
+// A key pressed while it plays stops it; the press starts the lesson.
+singer.click("restart");
+singer.fire();
+singer.press([60]);
+check(singer.run("!!tunePlay") === false && singer.tasks.length === 0 && singer.run("phase") === "run", "a key press did not take over from the playing trainer");
+singer.releaseAll();
+// In the lesson the button plays on from the note the player stands at.
+solveStep(singer);
+solveStep(singer);
+singer.sent.length = 0;
+singer.click("main");
+check(singer.sent.length === 1 && singer.sent[0][1] === phrase[2].pitch, "listening inside the lesson did not begin at the current note");
+singer.box.stopPreview();
+check(singer.tasks.length === 0, "stopping left a note of the tune scheduled");
+
+// ---- which copy sounds what the trainer plays
+
+// Two copies: one on a track of drums, one on a track with a synth. A tune
+// played by the copy on the drums would fall into the Drum Rack and not be
+// heard, so it hands the notes to the copy on the synth, which plays them by
+// its own clock; and a pad asked for on the synth copy is sounded on the drums.
+const noteOns = (t) => t.sent.filter((m) => m[2] > 0).map((m) => m[1]).join(" ");
+const noteOffs = (t) => t.sent.filter((m) => m[2] === 0).map((m) => m[1]).join(" ");
+// The copies of one Live Set live by one clock.
+function sameTime(copies) {
+    const now = Math.max(...copies.map((t) => t.time));
+    copies.forEach((t) => { t.time = now; });
+}
+function tickAll(copies, n) {
+    for (let i = 0; i < n; i++) {
+        sameTime(copies);
+        copies.forEach((t) => { t.time += 83; t.box.tick(); });
+    }
+}
+// Lets every scheduled task of every copy do its work, in the order of time.
+// Returns the moments at which notes began, by the common clock.
+function playOut(copies) {
+    const began = [];
+    let rounds = 0;
+    for (;;) {
+        let first = null;
+        for (const t of copies) {
+            for (const entry of t.tasks) {
+                if (!first || entry.due < first.entry.due) {
+                    first = { t, entry };
+                }
+            }
+        }
+        if (!first || rounds++ > 2000) {
+            break;
+        }
+        first.t.tasks.splice(first.t.tasks.indexOf(first.entry), 1);
+        copies.forEach((t) => { t.time = Math.max(t.time, first.entry.due); });
+        const before = copies.map((t) => t.sent.length);
+        first.entry.work();
+        copies.forEach((t, i) => {
+            for (const message of t.sent.slice(before[i])) {
+                if (message[2] > 0) {
+                    began.push(first.t.time);
+                }
+            }
+        });
+    }
+    return began;
+}
+function listen(copies, t, button) {
+    sameTime(copies);
+    copies.forEach((copy) => { copy.sent.length = 0; });
+    t.click(button);
+    sameTime(copies);
+}
+const duet = {};
+const onDrums = createTrainer(true, duet);
+const onSynth = createTrainer(true, duet);
+const pair = [onDrums, onSynth];
+onDrums.devices[OWN].push(makeDevice("DrumGroupDevice"));
+pair.forEach((copy) => copy.run("progress.done = { 'start/0': 9000 }; recount();"));
+tickAll(pair, 13);      // each has said what kind of track it stands on
+check(duet.smk_trainer_band.padsAlive > 0 && duet.smk_trainer_band.keysAlive > 0, "the copies did not tell each other they are there");
+openTune(onDrums, "melody/0", false);
+phrase = tuneOf(onDrums);
+listen(pair, onDrums, "restart");
+const askedAt = onDrums.time;
+check(onDrums.run("!!tunePlay && previewFar") === true, "the copy on the drums did not hand its tune over");
+tickAll(pair, 1);
+check(duet.smk_trainer_band.planBy === onSynth.run("me"), "the copy on the synth did not take the tune");
+let began = playOut(pair);
+check(noteOns(onDrums) === "", "the copy on the drums played the tune into its own Drum Rack: " + noteOns(onDrums));
+check(noteOns(onSynth) === phrase.map((s) => s.pitch).join(" "), "the copy on the synth did not sound the tune of the other copy: " + noteOns(onSynth));
+check(noteOffs(onSynth) === noteOns(onSynth), "the copy on the synth did not let go of every note of the tune: " + noteOffs(onSynth));
+// in time: every note at its moment, counted from the plan, at 120 beats a minute in eighths
+phrase.forEach((s, i) => {
+    check(Math.abs(began[i] - (askedAt + 180 + s.at * 250)) <= 2, "note " + i + " of the handed-over tune began " + (began[i] - askedAt) + " ms after the click, expected " + (180 + s.at * 250));
+});
+check(onDrums.run("!!tunePlay || previewFar || previewNotes.length > 0") === false, "the copy that asked did not finish its part of the tune");
+check(onDrums.run("clock - soundlessAt < 60") === false, "the tune was sounded by another copy, yet the trainer says there is no sound");
+// a chord from the wheel goes the same way
+tickAll(pair, 13);      // time has passed while the tune played: the copies are still there
+sameTime(pair);
+pair.forEach((copy) => { copy.sent.length = 0; });
+onDrums.clickWheel(0, 0);
+sameTime(pair);
+tickAll(pair, 1);
+playOut(pair);
+check(noteOns(onDrums) === "" && noteOns(onSynth).split(" ").length === 3 && noteOffs(onSynth).split(" ").length === 3,
+      "a chord clicked on the drums copy: own " + noteOns(onDrums) + ", the other " + noteOns(onSynth) + " / " + noteOffs(onSynth));
+// stopped in the middle of a note: the copy that sounds it lets go on its next tick
+tickAll(pair, 13);
+listen(pair, onDrums, "restart");
+tickAll(pair, 1);
+tickAll(pair, 3);
+onSynth.fire();
+check(noteOns(onSynth) === String(phrase[0].pitch), "the second listening did not begin: " + noteOns(onSynth));
+sameTime(pair);
+onDrums.click("restart");
+sameTime(pair);
+check(onDrums.run("!!tunePlay") === false, "the second click did not stop the tune");
+tickAll(pair, 1);
+check(noteOffs(onSynth) === String(phrase[0].pitch) && onSynth.tasks.length === 0 && onDrums.tasks.length === 0, "a tune stopped on the drums copy left its note sounding on the synth: " + noteOffs(onSynth));
+// the other way round: a pad of a drum lesson, asked for on the synth copy
+onSynth.run("selectLesson(LESSONS.filter(function (l) { return l.id === 'drums/1'; })[0]); phase = 'intro'; startLesson();");
+onSynth.box.paint();
+check(onSynth.run("mainAction()") === "ПОСЛУШАТЬ" && onSynth.run("showsPads()") === true, "the drum lesson offers no listening: " + onSynth.run("mainAction()"));
+tickAll(pair, 13);
+listen(pair, onSynth, "main");
+tickAll(pair, 1);
+playOut(pair);
+check(noteOns(onSynth) === "" && noteOns(onDrums) !== "", "a pad listened to on the synth copy: own " + noteOns(onSynth) + ", the drums copy " + noteOns(onDrums));
+// A copy that has never been on the screen plays for the others all the same:
+// it wakes up by itself two seconds after loading.
+const trio = {};
+const drumsOfThree = createTrainer(true, trio);
+const firstSynth = createTrainer(true, trio, true);
+const secondSynth = createTrainer(true, trio, true);
+const three = [drumsOfThree, firstSynth, secondSynth];
+drumsOfThree.devices[OWN].push(makeDevice("DrumGroupDevice"));
+drumsOfThree.run("progress.done = { 'start/0': 9000 }; recount();");
+check(firstSynth.run("!!ticker") === false && firstSynth.tasks.length === 1, "a copy that was never painted should wait for its wake-up");
+firstSynth.fire();
+secondSynth.fire();
+check(firstSynth.run("!!ticker") === true, "a copy that was never painted did not start by itself");
+tickAll(three, 13);
+// The copy the keys were last played on is the one that sounds them.
+secondSynth.box.note(60, 100);
+secondSynth.box.note(60, 0);
+openTune(drumsOfThree, "melody/3", false);
+listen(three, drumsOfThree, "restart");
+tickAll(three, 2);
+playOut(three);
+check(noteOns(firstSynth) === "" && noteOns(secondSynth) === tuneOf(drumsOfThree).map((s) => s.pitch).join(" "),
+      "the tune went to a copy the keys were not played on: " + noteOns(firstSynth) + " / " + noteOns(secondSynth) + ", own " + noteOns(drumsOfThree));
+// A copy alone on a track of drums has nobody to hand the tune to: it plays
+// it where it stands and says that this will not be heard.
+const drumsAlone = createTrainer(true, {});
+drumsAlone.devices[OWN].push(makeDevice("DrumGroupDevice"));
+drumsAlone.run("progress.done = { 'start/0': 9000 }; recount();");
+drumsAlone.ticks(13);
+openTune(drumsAlone, "melody/0", false);
+drumsAlone.sent.length = 0;
+drumsAlone.click("restart");
+drumsAlone.box.paint();
+check(noteOns(drumsAlone) === String(phrase[0].pitch) && drumsAlone.run("clock - soundlessAt < 60") === true, "a lone copy on the drums: played " + noteOns(drumsAlone) + ", notice " + drumsAlone.run("clock - soundlessAt"));
+drumsAlone.box.stopPreview();
+check(singer.run("soundlessAt") < 0, "a copy on a synth track said its tune has no sound");
+
+// ---- a tune of the player's own, out of a clip
+
+const own = createTrainer(true);
+own.run("progress.done = { 'start/0': 9000 }; recount();");
+const wideText = own.run("TEXT_RIGHT - KX");
+const hintFits = (what) => check(own.run("wrap('КАК: ' + current.hint, " + wideText + ").length") <= 2, "own melody, " + what + ": the hint does not fit: " + own.run("current.hint"));
+// No clip: the lesson says where to get one, and does not start.
+openTune(own, "ownmelody/0", true);
+check(own.run("phase") === "intro" && own.run("steps.length") === 0, "a clip lesson without a clip started anyway");
+check(own.run("current.hint").indexOf("ПЕРЕТАЩИ") >= 0, "a clip lesson without a clip does not say what to do: " + own.run("current.hint"));
+hintFits("no clip");
+own.press([60]);
+own.releaseAll();
+check(own.run("phase") === "intro", "a key press started a clip lesson that has no notes");
+// A clip: a chord (its top is the tune), a triplet, a long note with an
+// accompaniment under it, a muted note, and one note in the fifth bar.
+own.live[OWN + " clip_slots 3"].has_clip = 1;
+const tuneClip = own.live[OWN + " clip_slots 3 clip"];
+addNote(tuneClip, 64, 0, 1);
+addNote(tuneClip, 72, 0, 1);
+addNote(tuneClip, 74, 1, 1 / 3);
+addNote(tuneClip, 76, 1 + 1 / 3, 1 / 3);
+addNote(tuneClip, 77, 1 + 2 / 3, 1 / 3);
+addNote(tuneClip, 79, 2, 2);
+addNote(tuneClip, 55, 2.5, 0.5);
+addNote(tuneClip, 84, 3, 0.5);
+tuneClip.notes[tuneClip.notes.length - 1].mute = 1;
+addNote(tuneClip, 60, 16, 1);
+openTune(own, "ownmelody/0", true);
+check(own.run("phase") === "run", "a clip lesson with a clip did not start");
+check(tuneOf(own).map((s) => s.pitch).join(" ") === "72 74 76 77 79", "the tune read from the clip is " + tuneOf(own).map((s) => s.pitch).join(" "));
+check(tuneOf(own).map((s) => s.span).join(" ") === "12 4 4 4 24", "the lengths read from the clip are " + tuneOf(own).map((s) => s.span).join(" "));
+check(own.run("current.tempo") === 200, "a clip lesson does not play at Ableton's tempo: " + own.run("current.tempo"));
+hintFits("a part");
+tuneOf(own).forEach(() => solveStep(own));
+check(own.run("phase") === "done" && own.run("reward.gain") > 0, "a clip lesson gave nothing");
+const ownFirst = own.run("progress.points");
+// again: the same part, and a repeat pays a little
+own.click("restart");
+check(own.run("phase") === "run" && own.run("steps.length") === 5, "a clip lesson did not start again");
+tuneOf(own).forEach(() => solveStep(own));
+check(own.run("progress.points") === ownFirst + own.run("REPEAT_PAY"), "the repeat of a clip lesson paid " + (own.run("progress.points") - ownFirst));
+// the second part is the fifth bar; a third there is not
+openTune(own, "ownmelody/1", true);
+check(tuneOf(own).map((s) => s.pitch).join(" ") === "60", "the second part of the clip is " + tuneOf(own).map((s) => s.pitch).join(" "));
+solveStep(own);
+openTune(own, "ownmelody/2", true);
+check(own.run("phase") === "intro" && own.run("current.hint").indexOf("ТАКОЙ ЧАСТИ") >= 0, "a part the clip does not have: " + own.run("current.hint"));
+hintFits("no such part");
+openTune(own, "ownmelody/8", true);
+check(tuneOf(own).map((s) => s.pitch).join(" ") === "72 74 76 77 79 60", "the whole clip is " + tuneOf(own).map((s) => s.pitch).join(" "));
+hintFits("the whole clip");
+// The clip open in the editor comes first.
+own.live["live_set view detail_clip"] = { notes: [] };
+addNote(own.live["live_set view detail_clip"], 65, 0, 1);
+addNote(own.live["live_set view detail_clip"], 67, 1, 1);
+openTune(own, "ownmelody/0", true);
+check(tuneOf(own).map((s) => s.pitch).join(" ") === "65 67", "the clip open in the editor was not the one read");
+delete own.live["live_set view detail_clip"];
+// A long clip gets longer parts, so that the eight lessons cover it all.
+own.live = freshLive();
+clipWithTune(own.live, 100);
+openTune(own, "ownmelody/6", true);
+check(own.run("phase") === "run", "the last part of a long clip is empty");
+check(own.run("current.hint").indexOf("ЧАСТЕЙ: 7") >= 0 && own.run("current.hint").indexOf("ТАКТЫ 97-112") >= 0, "a clip of 100 bars is cut as: " + own.run("current.hint"));
+check(own.run("steps.length") === 16, "the last part of a clip of 100 bars has " + own.run("steps.length") + " notes");
+hintFits("a long clip");
+openTune(own, "ownmelody/7", true);
+check(own.run("phase") === "intro" && own.run("current.hint").indexOf("ТАКОЙ ЧАСТИ") >= 0, "an eighth part of a clip that has seven: " + own.run("current.hint"));
+// the whole of it is more than a lesson takes: the first 200 notes, and the lesson says so
+openTune(own, "ownmelody/8", true);
+check(own.run("steps.length") === 200 && own.run("current.hint").indexOf("ПЕРВЫЕ 200 НОТ") >= 0, "the whole of a long clip: " + own.run("steps.length") + " notes, " + own.run("current.hint"));
+hintFits("a clip cut short");
+for (let i = 0; i < 120; i++) {
+    solveStep(own);
+}
+own.ticks(2);
+check(!own.astray && !singer.astray, "a tune drew outside the device: " + (own.astray || singer.astray));
+// Outside Ableton the lesson says so.
+const unplugged = createTrainer(false);
+unplugged.run("progress.done = { 'start/0': 9000 }; recount();");
+openTune(unplugged, "ownmelody/0", true);
+check(unplugged.run("phase") === "intro" && unplugged.run("current.hint").indexOf("ABLETON") >= 0, "a clip lesson outside Ableton: " + unplugged.run("current.hint"));
 
 // Every character used anywhere has a glyph, so nothing falls back to "?".
 const missing = run(`(function () {

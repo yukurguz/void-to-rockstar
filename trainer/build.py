@@ -100,7 +100,7 @@ def build_patcher(patcher):
         line("obj-20", 1, "obj-21", 1),   # velocity
         line("obj-21", 0, "obj-22", 0),
         line("obj-22", 0, "obj-23", 0),
-        line("obj-23", 0, "obj-24", 0),   # chord preview
+        line("obj-23", 0, "obj-24", 0),   # what the trainer plays itself: a chord, a scale, a tune
     ]
 
 

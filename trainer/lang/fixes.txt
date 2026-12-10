@@ -54,3 +54,6 @@
 Готовый трек живёт в аранжировке. Нажми Tab, чтобы открыть её.	A finished track lives in the arrangement. Press Tab to open it.
 Трек не закончен, пока его нельзя включить без Ableton. Экспорт превращает проект в обычный звуковой файл.	A track is not finished until it can be played without Ableton. Export turns a project into a plain audio file.
 Прогрессии	Progressions
+В пещере горного короля: тема	Hall of the Mountain King: theme
+В пещере горного короля: ответ	Hall of the Mountain King: answer
+В пещере горного короля: целиком	Hall of the Mountain King: in full

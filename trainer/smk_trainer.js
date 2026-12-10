@@ -22,7 +22,7 @@ mgraphics.autofill = 0;
 
 // Shown in the corner of the panel, so it is plain which trainer Ableton has
 // loaded. release.py refuses to pack a release under any other number.
-var VERSION = "0.11.0";
+var VERSION = "0.12.0";
 
 var W = 986;      // wheel, keyboard, panel and stage side by side: see the geometry below
 var H = 169;
@@ -987,11 +987,47 @@ function tour() {
     return out;
 }
 
+// A tune, note by note: "E5:2 B4:1 C5:1 | -:2 D5:4". After the colon stands
+// the length of the note in units (the lesson says how many units make a
+// beat), "-" is a rest, a bar line is there for the reader only. Every note
+// is a step that knows where it stands in time:
+//   at     where it begins, in units from the start of the tune
+//   sound  how long it sounds
+//   span   how long until the next note begins (its sound and the rest after)
+function tuneSteps(data) {
+    var tokens = words(data);
+    var out = [];
+    var at = 0;
+    for (var i = 0; i < tokens.length; i++) {
+        if (tokens[i] === "|" || tokens[i] === "") {
+            continue;
+        }
+        var parts = tokens[i].split(":");
+        var length = Math.max(1, Number(parts[1]) || 1);
+        if (parts[0] === "-") {
+            if (out.length > 0) {
+                out[out.length - 1].span += length;
+            }
+        } else {
+            var s = noteStep(parts[0]);
+            s.tune = true;
+            s.at = at;
+            s.sound = length;
+            s.span = length;
+            out.push(s);
+        }
+        at += length;
+    }
+    return out;
+}
+
 // Builds the step list of a lesson from its compact description.
 function buildSteps(lesson) {
     var steps = [];
     var i, k, tokens;
-    if (lesson.kind === "notes") {
+    if (lesson.kind === "melody") {
+        steps = tuneSteps(lesson.data);
+    } else if (lesson.kind === "notes") {
         tokens = words(lesson.data);
         for (i = 0; i < tokens.length; i++) {
             steps.push(noteStep(tokens[i]));
@@ -1269,6 +1305,15 @@ function drillTempos() {
 
 // Gives a training lesson its next exercise.
 function renew(item) {
+    if (item.clipPart !== undefined) {
+        // A tune out of the player's own clip is read anew every time the
+        // lesson is opened. Ableton is not asked while the script loads.
+        var found = typeof ticker !== "undefined" && ticker ? clipTune(item.clipPart) : { data: "", hint: CLIP_HOW };
+        item.data = found.data;
+        item.tempo = found.tempo || 100;
+        item.hint = caps(found.hint);
+        return;
+    }
     if (!item.gen) {
         return;
     }
@@ -1305,6 +1350,7 @@ var DEFAULT_HINT = {
     walk: "Правая рука держит аккорд и не отпускает. Левая шагает по басу.",
     drums: "Бей по подсвеченным пэдам. Тренажёр должен стоять на дорожке барабанов.",
     tour: "Делай по шагам, тренажёр сам заметит, когда получилось.",
+    melody: "Кнопка Слушать сыграет мелодию. Синяя клавиша сейчас, полоска на клавише потом, лента сверху показывает длину нот.",
     free: "Играй что угодно: тренажёр назовёт аккорд и покажет его на круге. Щёлкни сектор круга, чтобы услышать аккорд."
 };
 
@@ -2037,6 +2083,238 @@ var GROUPS = [
         ], "Итог пути: применить всё сразу и довести свою музыку до конца.", { pts: 300 })
     ] }
 ];
+
+// ---------------------------------------------------------------- melodies
+
+// Learning by tunes. A lesson of the kind "melody" is one tune or one phrase
+// of it, written as tuneSteps() reads it. The player takes it note by note at
+// their own speed: the trainer waits for the right key, shows the lengths of
+// the notes as a ribbon above the keys and can play the tune itself. How
+// evenly it went is judged by the lengths the notes should have, not by
+// equal steps.
+//
+// Only tunes that belong to everyone are written down here: folk songs and
+// composers long gone. The tune of the game Tetris is the Russian song
+// Korobeiniki; of it the two phrases of the song itself are here, without the
+// slow middle part, which was written for the game. A tune that belongs to
+// somebody (the music of a game, a film, a band) is not put into the trainer:
+// the player brings it as a clip of their own, see the stage after this one.
+
+var KOROBEINIKI_1 = "E5:2 B4:1 C5:1 D5:2 C5:1 B4:1 | A4:2 A4:1 C5:1 E5:2 D5:1 C5:1 | B4:3 C5:1 D5:2 E5:2 | C5:2 A4:2 A4:2 -:2";
+var KOROBEINIKI_2 = "D5:3 F5:1 A5:2 G5:1 F5:1 | E5:3 C5:1 E5:2 D5:1 C5:1 | B4:2 B4:1 C5:1 D5:2 E5:2 | C5:2 A4:2 A4:2 -:2";
+
+var ODE_1 = "E4:2 E4:2 F4:2 G4:2 | G4:2 F4:2 E4:2 D4:2 | C4:2 C4:2 D4:2 E4:2 | E4:3 D4:1 D4:4";
+var ODE_2 = "E4:2 E4:2 F4:2 G4:2 | G4:2 F4:2 E4:2 D4:2 | C4:2 C4:2 D4:2 E4:2 | D4:3 C4:1 C4:4";
+var ODE_3 = "D4:2 D4:2 E4:2 C4:2 | D4:2 E4:1 F4:1 E4:2 C4:2 | D4:2 E4:1 F4:1 E4:2 D4:2 | C4:2 D4:2 G3:4";
+// In the whole tune the last phrase comes in a beat early: its first note is
+// tied over the bar line.
+var ODE_ALL = ODE_1 + " | " + ODE_2 + " | D4:2 D4:2 E4:2 C4:2 | D4:2 E4:1 F4:1 E4:2 C4:2 | D4:2 E4:1 F4:1 E4:2 D4:2 | C4:2 D4:2 G3:2 E4:4"
+            + " | E4:2 F4:2 G4:2 | G4:2 F4:2 E4:2 D4:2 | C4:2 C4:2 D4:2 E4:2 | D4:3 C4:1 C4:4";
+
+var JINGLE_1 = "E4:2 E4:2 E4:4 | E4:2 E4:2 E4:4 | E4:2 G4:2 C4:3 D4:1 | E4:8";
+var JINGLE_2 = "F4:2 F4:2 F4:3 F4:1 | F4:2 E4:2 E4:2 E4:1 E4:1 | E4:2 D4:2 D4:2 E4:2 | D4:4 G4:4";
+var JINGLE_3 = "F4:2 F4:2 F4:3 F4:1 | F4:2 E4:2 E4:2 E4:1 E4:1 | G4:2 G4:2 F4:2 D4:2 | C4:8";
+
+// Grieg wrote it in B minor; here it stands a tone lower, in A minor.
+var KING_1 = "A3:1 B3:1 C4:1 D4:1 E4:1 C4:1 E4:2 | D#4:1 B3:1 D#4:2 D4:1 A#3:1 D4:2 | A3:1 B3:1 C4:1 D4:1 E4:1 C4:1 E4:1 A4:1 | G4:1 E4:1 C4:1 E4:1 G4:2 -:2";
+var KING_2 = "E4:1 F#4:1 G#4:1 A4:1 B4:1 G#4:1 B4:2 | C5:1 G#4:1 C5:2 B4:1 G#4:1 B4:2 | E4:1 F#4:1 G#4:1 A4:1 B4:1 G#4:1 B4:2 | C5:1 G#4:1 C5:2 B4:2 -:2";
+
+// Three eighths to the bar, written in sixteenths.
+var ELISE_1 = "E5:1 D#5:1 | E5:1 D#5:1 E5:1 B4:1 D5:1 C5:1 | A4:2 -:1 C4:1 E4:1 A4:1 | B4:2 -:1 E4:1 G#4:1 B4:1 | C5:2 -:1";
+var ELISE_2 = "E4:1 E5:1 D#5:1 | E5:1 D#5:1 E5:1 B4:1 D5:1 C5:1 | A4:2 -:1 C4:1 E4:1 A4:1 | B4:2 -:1 E4:1 C5:1 B4:1 | A4:4";
+
+var TUNE_TASK = "В Ableton: включи метроном, нажми запись и сыграй эту мелодию в клип. Потом послушай, где ты спешишь.";
+
+// title, the tune, why, units in a beat, the speed it is played to the
+// player at, the key for the wheel, points; whole = the lesson of a whole tune
+function tune(title, data, why, unit, tempo, key, pts, whole) {
+    var extra = { rhythm: unit, tempo: tempo, key: key, pts: pts };
+    if (whole) {
+        extra.task = TUNE_TASK;
+    }
+    return lesson(title, "melody", data, why, extra);
+}
+
+GROUPS.push({ id: "melody", title: "Мелодии", need: 100, shelf: true, lessons: [
+    tune("Коробейники из Тетриса: начало", KOROBEINIKI_1,
+         "Мелодия из Тетриса это русская народная песня Коробейники. Первая фраза: четыре такта в ля миноре, одни белые клавиши.", 2, 120, "Am", 70),
+    tune("Коробейники из Тетриса: продолжение", KOROBEINIKI_2,
+         "Вторая фраза начинается выше и спускается обратно к ноте ля. Первая нота ре длинная: дай ей прозвучать.", 2, 120, "Am", 70),
+    tune("Коробейники из Тетриса: целиком", KOROBEINIKI_1 + " | " + KOROBEINIKI_2,
+         "Обе фразы подряд, как в игре. Сначала медленно и ровно: скорость придёт сама, когда пальцы запомнят дорогу.", 2, 120, "Am", 140, true),
+    tune("Ода к радости: вопрос", ODE_1,
+         "Тема из Девятой симфонии Бетховена. Мелодия идёт по соседним белым клавишам: пять пальцев лежат на пяти клавишах от до.", 2, 100, "C", 60),
+    tune("Ода к радости: ответ", ODE_2,
+         "Та же фраза, но конец другой: мелодия приходит домой, на ноту до. Вопрос и ответ это самый частый способ строить мелодию.", 2, 100, "C", 60),
+    tune("Ода к радости: середина", ODE_3,
+         "Середина гимна: мелодия уходит от дома. Здесь появляются быстрые ноты и скачок вниз на соль.", 2, 100, "C", 70),
+    tune("Ода к радости: целиком", ODE_ALL,
+         "Весь гимн: вопрос, ответ, середина и снова ответ. Последняя фраза вступает раньше счёта: длинная ми тянется через черту такта.", 2, 100, "C", 150, true),
+    tune("Jingle Bells: начало", JINGLE_1,
+         "Припев песни Джеймса Пьерпонта, 1857 год. Почти вся первая фраза это одна нота ми: главное здесь ритм, а не клавиши.", 2, 110, "C", 60),
+    tune("Jingle Bells: середина", JINGLE_2,
+         "Вторая фраза держится на ноте фа и спускается к ре. В конце длинные ре и соль: они просят продолжения.", 2, 110, "C", 60),
+    tune("Jingle Bells: конец", JINGLE_3,
+         "Конец припева: начало как в середине, а потом мелодия спускается домой, к длинной ноте до.", 2, 110, "C", 60),
+    tune("Jingle Bells: припев целиком", JINGLE_1 + " | " + JINGLE_2 + " | " + JINGLE_1 + " | " + JINGLE_3,
+         "Весь припев, шестнадцать тактов. Начало звучит дважды: после первого раза мелодия ждёт, после второго приходит домой.", 2, 110, "C", 150, true),
+    tune("В пещере горного короля: тема", KING_1,
+         "Тема Грига из музыки к пьесе Пер Гюнт, здесь в ля миноре. Она крадётся шагами вверх и дважды сползает по чёрным клавишам.", 2, 100, "Am", 80),
+    tune("В пещере горного короля: ответ", KING_2,
+         "Та же тема, но выше, от ноты ми. Чёрные клавиши здесь фа-диез и соль-диез.", 2, 100, "Am", 80),
+    tune("В пещере горного короля: целиком", KING_1 + " | " + KING_2,
+         "Тема и её ответ подряд. У Грига она начинается тихо и медленно, а с каждым повтором разгоняется: попробуй так же.", 2, 100, "Am", 150, true),
+    tune("К Элизе: начало", ELISE_1,
+         "Начало пьесы Бетховена. Правая рука качается между ми и ре-диез, а потом собирает аккорды ля минор и ми мажор по одной ноте.", 4, 60, "Am", 80),
+    tune("К Элизе: конец", ELISE_2,
+         "Вторая половина темы: то же качание, а в конце мелодия спускается к ноте ля.", 4, 60, "Am", 80),
+    tune("К Элизе: тема целиком", ELISE_1 + " " + ELISE_2,
+         "Вся первая тема. В такте три восьмых: считай раз, два, три. Короткие паузы тоже часть мелодии, в них рука переходит вниз.", 4, 60, "Am", 150, true)
+] });
+
+// ---- a tune of the player's own, out of a clip
+
+// Any tune can be learnt the same way: the player puts its MIDI clip on the
+// trainer's track (a MIDI file dragged into Ableton becomes one), and the
+// trainer reads the notes, keeps the upper voice and cuts it into parts.
+
+var CLIP_UNIT = 12;     // units in a beat: sixteenths and triplets both fall on whole numbers
+var CLIP_PARTS = 8;     // lessons for the parts of a clip
+var CLIP_BAR = 4 * CLIP_UNIT;
+var CLIP_MOST = 200;    // notes in one lesson at the most
+var CLIP_HOW = "Перетащи MIDI-файл или клип с мелодией на дорожку тренажёра и щёлкни по клипу. Потом открой урок заново.";
+var CLIP_TASK = "Заново сыграет ту же часть ещё раз, за повтор +" + REPEAT_PAY + " очков. Стрелка вправо у урока ведёт к следующей части клипа.";
+
+// The notes of the clip to learn: the clip open in the editor, or else the
+// first clip of the trainer's own track that has notes. null = no Ableton.
+function clipToLearn() {
+    var slots = liveCount(TRACK, "clip_slots");
+    if (slots === null) {
+        return null;
+    }
+    var paths = ["live_set view detail_clip"];
+    var i;
+    for (i = 0; i < slots && i < 16; i++) {
+        if (Number(liveGet(TRACK + " clip_slots " + i, "has_clip")) === 1) {
+            paths.push(TRACK + " clip_slots " + i + " clip");
+        }
+    }
+    var onTape = liveCount(TRACK, "arrangement_clips") || 0;
+    for (i = 0; i < onTape && i < 8; i++) {
+        paths.push(TRACK + " arrangement_clips " + i);
+    }
+    for (i = 0; i < paths.length; i++) {
+        var notes = notesOf(paths[i]);
+        if (notes && notes.length > 0) {
+            return notes;
+        }
+    }
+    return [];
+}
+
+// The upper voice of a clip in the order of time: of the notes that begin
+// together the highest stays, and a note that begins under a higher one
+// still sounding is taken for the accompaniment.
+function upperVoice(notes) {
+    var list = [];
+    var i;
+    for (i = 0; i < notes.length; i++) {
+        var pitch = Number(notes[i].pitch);
+        var start = Number(notes[i].start_time);
+        if (Number(notes[i].mute) === 1 || isNaN(pitch) || isNaN(start) || start < 0) {
+            continue;
+        }
+        list.push({ pitch: pitch, at: Math.round(start * CLIP_UNIT),
+                    sound: Math.max(1, Math.round((Number(notes[i].duration) || 0.25) * CLIP_UNIT)) });
+    }
+    list.sort(function (a, b) { return a.at - b.at || b.pitch - a.pitch; });
+    var out = [];
+    for (i = 0; i < list.length; i++) {
+        var last = out[out.length - 1];
+        if (last && (list[i].at === last.at || (list[i].pitch < last.pitch && list[i].at + 3 <= last.at + last.sound))) {
+            continue;
+        }
+        out.push(list[i]);
+    }
+    return out;
+}
+
+// One part of the clip (or all of it, part = -1) as a tune for tuneSteps(),
+// with what to tell the player about it.
+function clipTune(part) {
+    var notes = clipToLearn();
+    if (notes === null) {
+        return { data: "", hint: "Этот урок работает только внутри Ableton: ноты мелодии тренажёр берёт из клипа." };
+    }
+    var line = upperVoice(notes);
+    if (line.length === 0) {
+        return { data: "", hint: CLIP_HOW };
+    }
+    // Parts of four bars, counted from the bar of the first note; a long clip
+    // gets longer parts, so that the lessons cover all of it.
+    var origin = Math.floor(line[0].at / CLIP_BAR) * CLIP_BAR;
+    var length = line[line.length - 1].at - origin + 1;
+    var size = 4 * CLIP_BAR;
+    while (Math.ceil(length / size) > CLIP_PARTS) {
+        size *= 2;
+    }
+    var count = Math.ceil(length / size);
+    var from = part < 0 ? origin : origin + part * size;
+    var to = part < 0 ? origin + count * size : from + size;
+    // A lesson takes at most CLIP_MOST notes; what is cut off is said.
+    var picked = [];
+    var inPart = 0;
+    for (var i = 0; i < line.length; i++) {
+        if (line[i].at >= from && line[i].at < to) {
+            inPart++;
+            if (picked.length < CLIP_MOST) {
+                picked.push(line[i]);
+            }
+        }
+    }
+    if (picked.length === 0) {
+        return { data: "", hint: part >= count ? "В этом клипе частей: " + count + ". Такой части в нём нет: открой урок с меньшим номером."
+                                               : "В этой части клипа нет нот: в мелодии пауза. Открой соседнюю часть." };
+    }
+    var tokens = [];
+    for (var k = 0; k < picked.length; k++) {
+        var n = picked[k];
+        var span = k + 1 < picked.length ? picked[k + 1].at - n.at : n.sound;
+        var sound = Math.min(n.sound, span);
+        var key = n.pitch;
+        while (key < 12) {
+            key += 12;
+        }
+        while (key > 119) {
+            key -= 12;
+        }
+        tokens.push(NOTE_NAMES[key % 12] + (Math.floor(key / 12) - 1) + ":" + sound);
+        if (span > sound) {
+            tokens.push("-:" + (span - sound));
+        }
+    }
+    var tempo = Number(liveGet("live_set", "tempo"));
+    var bars = (1 + (from - origin) / CLIP_BAR) + "-" + ((to - origin) / CLIP_BAR);
+    return { data: tokens.join(" "), tempo: tempo >= 20 && tempo <= 999 ? tempo : 100,
+             hint: "В клипе частей: " + count + (inPart > CLIP_MOST ? ". Здесь первые 200 нот" : ". Здесь такты " + bars)
+                   + ". Синяя клавиша сейчас, полоска на клавише потом. Октава любая." };
+}
+
+// title, the part of the clip (-1 = the whole clip), points
+function fromClip(title, part, pts) {
+    return lesson(title, "melody", "",
+                  "Так учат любую мелодию: положи её MIDI-клип на дорожку с тренажёром. Он возьмёт верхний голос и разделит его на части по четыре такта.",
+                  { rhythm: CLIP_UNIT, pts: pts, clipPart: part, task: CLIP_TASK });
+}
+
+(function () {
+    var lessons = [];
+    for (var part = 0; part < CLIP_PARTS; part++) {
+        lessons.push(fromClip("Из клипа: часть " + (part + 1), part, 60));
+    }
+    lessons.push(fromClip("Из клипа: целиком", -1, 120));
+    GROUPS.push({ id: "ownmelody", title: "Своя мелодия", need: 100, shelf: true, lessons: lessons });
+}());
 
 // ----------------------------------------------------------------- courses
 
@@ -3602,7 +3880,7 @@ var COURSE_SIZE = 40;
 // subject, playing alternates with sound and with Ableton, and the points
 // needed to open a stage never go down along the way.
 var PATH = [
-    "start", "novice", "c-notes", "drill", "c-black",
+    "start", "novice", "c-notes", "drill", "melody", "ownmelody", "c-black",
     "synth", "c-knobs", "c-intervals", "fx", "c-fx",
     "chords", "c-chords", "drums", "c-beats",
     "dance", "beats", "synths", "c-tempo",
@@ -5220,7 +5498,7 @@ function saveProgress() {
         progress.lang = lang;
         progress.who = me;
         progress.stamp = Math.max(nowMs(), lastDiskStamp + 1, seenStamp + 1);
-        progress.step = phase === "run" && current !== FREE && !current.gen ? step : -1;
+        progress.step = phase === "run" && current !== FREE && !current.gen && current.clipPart === undefined ? step : -1;
         seenStamp = progress.stamp;
         var file = new File(path, "write", "TEXT");
         if (!file.isopen) {
@@ -5324,6 +5602,9 @@ var shownPoints = 0;    // the counter on the stage, catching up with the real o
 var preview = null;     // chord being previewed after a click
 var previewNotes = [];
 var previewTask = null;
+var tunePlay = null;    // the tune being played to the player: which step sounds, where it ends
+var tuneTask = null;
+var heldGood = {};      // in a tune: was the key that is down the right one when it went down
 
 // Animation state.
 var slimeShift = 0;
@@ -6218,6 +6499,7 @@ function selfCheck() {
         liveAt("live_set");
         out.roams = roams;
         out.band = bandReport();
+        out.help = helpReport();
         try {
             out.frame = { want: [W, H], size: [mgraphics.size[0], mgraphics.size[1]] };
         } catch (noSize) {
@@ -6233,6 +6515,10 @@ function selfCheck() {
         out.counts.arrangement_clips = liveCount(TRACK, "arrangement_clips");
         out.view = String(liveGet("live_app view", "focused_document_view"));
         out.detailClip = !!liveFresh("live_set view detail_clip");
+        // what the lessons of a tune out of a clip would read right now
+        var ownTune = clipTune(-1);
+        out.ownTune = { notes: tuneSteps(ownTune.data).length, tempo: ownTune.tempo || 0, hint: ownTune.hint,
+                        start: ownTune.data.substring(0, 120) };
         var paths = clipPaths() || [];
         for (i = 0; i < paths.length && i < 4; i++) {
             var clip = liveFresh(paths[i]);
@@ -6295,8 +6581,37 @@ function selfCheck() {
             }
             file.close();
         }
+        probeTicks = 0;
+        probeTask = new Task(probeTasks, this);
+        probeTask.schedule(120);
     } catch (error) {
         post("SMK Trainer: self-check failed: " + error + "\n");
+    }
+}
+
+// Part of the self-check: a tune is played by tasks that each schedule the
+// next one. Five of them in a row, 120 ms apart, are written into the log of
+// clicks, so it can be seen whether such a chain runs in this Max.
+var probeTask = null;
+var probeTicks = 0;
+
+function probeTasks() {
+    probeTicks++;
+    if (probeTicks > 5) {
+        // five seconds after loading: are the other copies awake, though nobody has seen them
+        logTune("help " + JSON.stringify(helpReport()), probeTicks, 0);
+        return;
+    }
+    logTune("task", probeTicks, 120);
+    probeTask = new Task(probeTasks, this);
+    probeTask.schedule(probeTicks < 5 ? 120 : 2500);
+}
+
+// In self-check mode the playing of a tune goes into the log of clicks as
+// well: when it began, every note as it sounded, what ended it.
+function logTune(kind, a, b) {
+    if (clickLog) {
+        logClick(kind, a, b, nowMs(), true);
     }
 }
 
@@ -6307,6 +6622,10 @@ function currentStep() {
 }
 
 function selectLesson(item) {
+    if (tunePlay) {
+        logTune("tune cut by a lesson", tunePlay.next, 0);
+        stopPreview();
+    }
     current = item;
     renew(item);
     if (item === FREE) {
@@ -6324,6 +6643,7 @@ function selectLesson(item) {
     achieved = false;
     wrong = false;
     stepMistake = false;
+    heldGood = {};
     reward = null;
     confettiStart = -1000;
     // The lesson before this one may have been played in another trainer, so
@@ -6356,6 +6676,9 @@ function startLesson() {
         return;
     }
     selectLesson(current);
+    if (steps.length === 0) {
+        return;     // a tune out of a clip, and there is no clip to read
+    }
     phase = "run";
     rememberBaseline();
     if (ticker) {
@@ -6417,7 +6740,10 @@ function evenness() {
     var gaps = [];
     var sum = 0;
     for (var i = 1; i < stepTimes.length; i++) {
-        gaps.push(stepTimes[i] - stepTimes[i - 1]);
+        // The notes of a tune are of different lengths: there every gap is
+        // measured by the length its note should have.
+        var span = steps[i - 1] && steps[i - 1].span;
+        gaps.push((stepTimes[i] - stepTimes[i - 1]) / (span || 1));
         sum += gaps[i - 1];
     }
     var mean = sum / gaps.length;
@@ -6436,7 +6762,11 @@ function tempoPlayed() {
     if (stepTimes.length < 4 || !current.rhythm) {
         return -1;
     }
-    var mean = (stepTimes[stepTimes.length - 1] - stepTimes[0]) / (stepTimes.length - 1);
+    var units = 0;
+    for (var i = 0; i < stepTimes.length - 1; i++) {
+        units += (steps[i] && steps[i].span) || 1;
+    }
+    var mean = (stepTimes[stepTimes.length - 1] - stepTimes[0]) / units;
     return Math.round(60000 / (mean * current.rhythm));
 }
 
@@ -6467,7 +6797,7 @@ function finishLesson() {
         progress.done[current.id] = total;
     }
     // A training lesson pays a little every time, so repeating is never for nothing.
-    if (current.gen && best > 0) {
+    if ((current.gen || current.clipPart !== undefined) && best > 0) {
         progress.reps[current.id] = (progress.reps[current.id] || 0) + 1;
         lines.push("ПОВТОР " + progress.reps[current.id] + ": +" + REPEAT_PAY);
     }
@@ -6579,8 +6909,8 @@ function completeStep() {
 
 function evaluate() {
     var s = currentStep();
-    if (!s || current.kind === "free") {
-        return;
+    if (!s || current.kind === "free" || s.tune) {
+        return;     // a tune is judged key by key, in tuneOnset()
     }
     if (achieved) {
         var stays = s.hold ? s.hold.length : 0;
@@ -6608,6 +6938,25 @@ function evaluate() {
     if (result === 1) {
         stepDone();
     }
+}
+
+// A tune goes on without letting go: the note before may still be down when
+// the next one is played. So in a tune every key is judged as it goes down,
+// by itself, and the right one moves on at once.
+function tuneOnset(pitch) {
+    var s = currentStep();
+    if (pitch % 12 === s.pcs[0]) {
+        heldGood[pitch] = true;
+        stepDone();
+        advance();
+        return;
+    }
+    heldGood[pitch] = false;
+    mistakes++;
+    streak = 0;
+    stepMistake = true;
+    wrong = true;
+    vibe = Math.max(-1, vibe - 0.08);
 }
 
 // Both critters start their jump on the next frames, and the sparkle plays.
@@ -6731,7 +7080,11 @@ function judge(pitch, pads) {
         }
         var different = unique(recentPcs).length;
         var variety = different <= 1 ? 0 : different === 2 ? 0.15 : different === 3 ? 0.4 : 1;
-        if (scalePcs.indexOf(pc) >= 0) {
+        // The note a tune asks for is never a wrong one: not when the tune
+        // leaves the scale, and not when the note before is still held, which
+        // is playing legato and no clash.
+        var asked = !!(currentStep() && currentStep().tune && currentStep().pcs[0] === pc);
+        if (scalePcs.indexOf(pc) >= 0 || asked) {
             gain += 0.04;
         } else {
             loss -= 0.15;
@@ -6761,7 +7114,7 @@ function judge(pitch, pads) {
             if (interval === 0 || interval === 3 || interval === 4 || interval === 5
                     || interval === 7 || interval === 8 || interval === 9) {
                 gain += 0.03;
-            } else if (!clean) {
+            } else if (!clean && !asked) {
                 // Clashes count only outside a real chord: the seventh of
                 // Cmaj7 and the tritone inside G7 belong there.
                 if (distance === 1) {
@@ -7456,11 +7809,17 @@ function bandReport() {
 // A key or a pad played into the track of this copy.
 function note(pitch, velocity) {
     var now = nowMs();
-    if (velocity > 0 && now - drumsAskedAt > 15000) {
-        drumsAskedAt = now;
-        myDrums = standsOnDrums();
+    if (velocity > 0) {
+        askDrums(now);
     }
     var b = theBand();
+    if (velocity > 0 && b) {
+        if (myDrums) {
+            b.padsWho = me;
+        } else {
+            b.keysWho = me;
+        }
+    }
     // another copy is on the screen: it has painted a moment ago
     if (velocity > 0 && b && b.shownWho && b.shownWho !== me && now - b.shownAt < 700) {
         b.many = 1;
@@ -7498,6 +7857,14 @@ function hear(pitch, velocity, pads, foreign) {
         held.splice(index, 1);
     }
     held.sort(function (a, b) { return a - b; });
+    if (velocity === 0) {
+        delete heldGood[pitch];
+    } else if (tunePlay) {
+        logTune("tune cut by a key", pitch, foreign ? 1 : 0);
+        stopPreview();      // the player takes over from the trainer
+    }
+    var s = currentStep();
+    var inTune = !!(s && s.tune);
     if (velocity > 0) {
         lastVelocity = velocity;
         judge(pitch, false);
@@ -7509,8 +7876,7 @@ function hear(pitch, velocity, pads, foreign) {
             return;
         }
         if (notes.length < 24 && !showsPads()) {
-            var s = currentStep();
-            var good = !s || current.kind === "free" || matchStep(s) >= 0;
+            var good = !s || current.kind === "free" || (inTune ? pitch % 12 === s.pcs[0] : matchStep(s) >= 0);
             var tint = good ? LIME : RED;
             if (inJam()) {
                 var tier = noteTier(pitch % 12, jamHarmony());
@@ -7519,7 +7885,15 @@ function hear(pitch, velocity, pads, foreign) {
             notes.push({ x: keyCentre(foldIntoRange(pitch)) - 2, y: KY - 9, colour: tint, age: 0 });
         }
     }
-    evaluate();
+    if (inTune) {
+        if (velocity > 0) {
+            tuneOnset(pitch);
+        } else if (held.length === 0) {
+            wrong = false;
+        }
+    } else {
+        evaluate();
+    }
     if (velocity > 0) {
         cacophony(false);
     }
@@ -7530,13 +7904,211 @@ function bang() {
     mgraphics.redraw();
 }
 
-function stopPreview() {
-    for (var i = 0; i < previewNotes.length; i++) {
-        outlet(0, previewNotes[i], 0);
+// ---- the notes the trainer plays itself
+
+// A key of the piano makes no sound on a track of drums: a Drum Rack has no
+// pad for it. And a pad sounded on a track with a synth is just a low note.
+// So what the trainer plays itself (a chord, a scale, a tune) goes out on
+// its own track only if that track is of the right kind. Otherwise it is
+// handed to another copy that stands on the right kind of track.
+//
+// The copies meet in the band (the Global of Max), where only numbers and
+// texts can be left. So the notes are handed over as a plan, a text:
+//   id | who asks | 1 for pads | the moment of the first note | pitch,at,length; ...
+// Every copy looks at the plan on its tick. The first one of the right kind
+// takes it (planBy) and plays it by its own clock from the moment the plan
+// names, so the rhythm does not depend on when it noticed the plan. The copy
+// that asked shows the keys on the same timetable and stays silent. Every
+// copy also says once a second that it is there and what its track is
+// (keysAlive, padsAlive): a plan is made only if somebody can take it.
+var PLAN_LEAD = 180;    // ms from a plan to its first note: two ticks for the others to notice it
+var farPlan = 0;        // the plan this copy has handed over and that may still sound
+var previewFar = false; // what is being played is sounded by another copy
+var planSeen = 0;       // the latest plan this copy has dealt with
+var planWait = 0;       // the plan this copy lets the preferred copy take first
+var singing = null;     // the plan this copy sounds for another: { id, list, index, down }
+var singTask = null;
+var soundlessAt = -1000;    // tick at which notes for the keys found no track to sound on
+
+function askDrums(now) {
+    if (now - drumsAskedAt > 15000) {
+        drumsAskedAt = now;
+        myDrums = standsOnDrums();
+    }
+}
+
+// Hands notes to a copy on a track of the other kind. list = [[pitch, ms
+// from the start, length in ms], ...]. False if they are to sound here: the
+// track is of the right kind, or there is nobody else to play them.
+function farPlay(list, pads) {
+    var b = theBand();
+    var now = nowMs();
+    askDrums(now);
+    if (!b || !!pads === !!myDrums) {
+        return false;
+    }
+    if (now - (Number(pads ? b.padsAlive : b.keysAlive) || 0) > 3000) {
+        if (myDrums) {
+            soundlessAt = clock;    // keys on a track of drums, and no other copy: this will not be heard
+        }
+        return false;
+    }
+    var rows = [];
+    for (var i = 0; i < list.length; i++) {
+        rows.push(list[i][0] + "," + Math.round(list[i][1]) + "," + Math.max(20, Math.round(list[i][2])));
+    }
+    farPlan = (Number(b.planSeq) || 0) + 1;
+    b.planSeq = farPlan;
+    b.planBy = 0;
+    b.plan = farPlan + "|" + me + "|" + (pads ? 1 : 0) + "|" + (now + PLAN_LEAD) + "|" + rows.join(";");
+    return true;
+}
+
+// Calls off the plan this copy has handed over.
+function farStop() {
+    var b = theBand();
+    if (b && farPlan) {
+        b.planStop = farPlan;
+    }
+    farPlan = 0;
+}
+
+// On every tick: tell the others this copy is there, and see whether one of
+// them has notes for a track like this one.
+function helpOthers() {
+    var b = theBand();
+    if (!b) {
+        return;
+    }
+    var now = nowMs();
+    if (clock % 12 === 0) {
+        askDrums(now);
+        if (myDrums) {
+            b.padsAlive = now;
+        } else {
+            b.keysAlive = now;
+        }
+    }
+    if (singing && Number(b.planStop) === singing.id) {
+        stopSinging();
+    }
+    var text = String(b.plan || "");
+    var id = parseInt(text, 10) || 0;
+    if (!id || id === planSeen) {
+        return;
+    }
+    var parts = text.split("|");
+    var pads = parts[2] === "1";
+    var start = Number(parts[3]);
+    if (parts.length < 5 || Number(parts[1]) === me || pads !== !!myDrums || Number(b.planBy)
+            || Number(b.planStop) === id || now - start > 1000) {
+        planSeen = id;      // its own, not for this kind of track, taken, called off, or long past
+        return;
+    }
+    // The copy on whose track the keys (or pads) were played last goes
+    // first; the others wait one tick for it.
+    var liked = Number(pads ? b.padsWho : b.keysWho) || 0;
+    if (liked && liked !== me && planWait !== id) {
+        planWait = id;
+        return;
+    }
+    planSeen = id;
+    b.planBy = me;
+    startSinging(id, start, parts[4]);
+}
+
+function startSinging(id, start, rows) {
+    stopSinging();
+    var list = [];      // [moment, pitch, velocity]
+    var items = rows.split(";");
+    for (var i = 0; i < items.length; i++) {
+        var fields = items[i].split(",");
+        var pitch = Number(fields[0]);
+        var at = start + Number(fields[1]);
+        if (pitch >= 0 && pitch <= 127 && !isNaN(at)) {
+            list.push([at, pitch, 96]);
+            list.push([at + (Number(fields[2]) || 100), pitch, 0]);
+        }
+    }
+    // in the order of time; of two things at one moment the letting go comes first
+    list.sort(function (a, b) { return a[0] - b[0] || a[2] - b[2]; });
+    singing = { id: id, list: list, index: 0, down: {} };
+    singStep();
+}
+
+function singStep() {
+    singTask = null;
+    var p = singing;
+    if (!p) {
+        return;
+    }
+    var now = nowMs();
+    while (p.index < p.list.length && p.list[p.index][0] <= now + 2) {
+        var message = p.list[p.index];
+        p.index++;
+        outlet(0, message[1], message[2]);
+        if (message[2] > 0) {
+            p.down[message[1]] = true;
+        } else {
+            delete p.down[message[1]];
+        }
+    }
+    if (p.index >= p.list.length) {
+        singing = null;
+        return;
+    }
+    singTask = new Task(singStep, this);
+    singTask.schedule(Math.max(1, p.list[p.index][0] - now));
+}
+
+function stopSinging() {
+    if (singTask) {
+        singTask.cancel();
+        singTask = null;
+    }
+    if (singing) {
+        for (var pitch in singing.down) {
+            outlet(0, Number(pitch), 0);
+        }
+        singing = null;
+    }
+}
+
+// What the self-check says about the copies that could play for this one.
+function helpReport() {
+    var b = theBand();
+    if (!b) {
+        return { there: false };
+    }
+    var now = nowMs();
+    return { there: true, drums: standsOnDrums(), keysAge: b.keysAlive ? now - Number(b.keysAlive) : -1,
+             padsAge: b.padsAlive ? now - Number(b.padsAlive) : -1, keysWho: Number(b.keysWho) || 0,
+             padsWho: Number(b.padsWho) || 0, plans: Number(b.planSeq) || 0, planBy: Number(b.planBy) || 0 };
+}
+
+// Lets go of the keys that are lit; they sound only if they are played here.
+function releasePreview() {
+    if (!previewFar) {
+        for (var i = 0; i < previewNotes.length; i++) {
+            outlet(0, previewNotes[i], 0);
+        }
     }
     previewNotes = [];
+}
+
+function stopPreview() {
+    releasePreview();
+    if (previewFar) {
+        farStop();
+        previewFar = false;
+    }
     preview = null;
     runNotes = [];
+    tunePlay = null;
+    if (tuneTask) {
+        tuneTask.cancel();
+        tuneTask = null;
+    }
     if (runTask) {
         runTask.cancel();
         runTask = null;
@@ -7550,43 +8122,156 @@ function stopPreview() {
 
 var runNotes = [];      // notes of a run still to be played
 var runTask = null;
+var RUN_MS = 190;
 
 // Plays notes one after another, each lighting its key: the scale of a mood.
 function playRun(pitches) {
     stopPreview();
     runNotes = pitches.slice();
-    runStep();
+    var list = [];
+    for (var i = 0; i < runNotes.length; i++) {
+        list.push([runNotes[i], i * RUN_MS, RUN_MS - 10]);
+    }
+    previewFar = farPlay(list, false);
+    if (previewFar) {
+        runTask = new Task(runStep, this);
+        runTask.schedule(PLAN_LEAD);    // the keys light up when the other copy begins
+    } else {
+        runStep();
+    }
 }
 
 function runStep() {
-    for (var i = 0; i < previewNotes.length; i++) {
-        outlet(0, previewNotes[i], 0);
-    }
-    previewNotes = [];
+    releasePreview();
     runTask = null;
     if (runNotes.length > 0) {
         previewNotes = [runNotes.shift()];
-        outlet(0, previewNotes[0], 96);
+        if (!previewFar) {
+            outlet(0, previewNotes[0], 96);
+        }
         runTask = new Task(runStep, this);
-        runTask.schedule(190);
+        runTask.schedule(RUN_MS);
+    } else if (previewFar) {
+        previewFar = false;
+        farPlan = 0;
     }
     mgraphics.redraw();
+}
+
+// Plays the tune of the lesson to the player, from one step up to another,
+// at the speed the lesson names. Every note lights its key and its place on
+// the ribbon. A note sounds a little shorter than written, so that two of
+// the same pitch in a row are heard as two. Every note is timed from the
+// start of the tune, not from the note before: a late task does not add up.
+function playTune(from, to) {
+    stopPreview();
+    if (from >= to || !steps[from] || !steps[from].tune) {
+        return;
+    }
+    to = Math.min(to, steps.length);
+    var unitMs = 60000 / ((current.tempo || 100) * (current.rhythm || 2));
+    var list = [];
+    for (var i = from; i < to; i++) {
+        list.push([steps[i].show[0], (steps[i].at - steps[from].at) * unitMs, tuneGate(steps[i], unitMs)]);
+    }
+    previewFar = farPlay(list, false);
+    tunePlay = { next: from, to: to, shown: from, unitMs: unitMs, first: steps[from].at,
+                 start: nowMs() + (previewFar ? PLAN_LEAD : 0), offAt: 0, nextAt: 0 };
+    logTune(previewFar ? "tune, played by another copy" : "tune", from, to);
+    if (previewFar) {
+        tuneTask = new Task(tuneStep, this);
+        tuneTask.schedule(PLAN_LEAD);
+    } else {
+        tuneStep();
+    }
+}
+
+// How long a note of a tune sounds, in ms.
+function tuneGate(s, unitMs) {
+    return Math.max(30, Math.min(s.sound, s.span) * unitMs - 25);
+}
+
+function tuneStep() {
+    tuneTask = null;
+    var p = tunePlay;
+    if (!p) {
+        return;
+    }
+    releasePreview();
+    var now = nowMs();
+    if (p.offAt) {
+        // the note has just been let go: the next one is due at nextAt
+        p.offAt = 0;
+        if (p.nextAt - now > 2) {
+            tuneTask = new Task(tuneStep, this);
+            tuneTask.schedule(p.nextAt - now);
+            mgraphics.redraw();
+            return;
+        }
+    }
+    if (p.next >= p.to) {
+        tunePlay = null;
+        logTune(previewFar ? "tune ended, taken by the copy" : "tune ended", p.next, previewFar ? Number(theBand().planBy) % 100000 : 0);
+        if (previewFar) {
+            previewFar = false;
+            farPlan = 0;
+        }
+        mgraphics.redraw();
+        return;
+    }
+    var s = steps[p.next];
+    var onAt = p.start + (s.at - p.first) * p.unitMs;
+    p.shown = p.next;
+    p.next++;
+    previewNotes = [s.show[0]];
+    if (!previewFar) {
+        outlet(0, s.show[0], 96);
+    }
+    logTune("note", p.shown, s.show[0]);
+    p.offAt = onAt + tuneGate(s, p.unitMs);
+    p.nextAt = onAt + s.span * p.unitMs;
+    tuneTask = new Task(tuneStep, this);
+    tuneTask.schedule(Math.max(1, p.offAt - now));
+    mgraphics.redraw();
+}
+
+// Where listening from this step stops: after two bars, or at the end.
+function tuneStop(from) {
+    var far = steps[from].at + 8 * (current.rhythm || 2);
+    var to = from + 1;
+    while (to < steps.length && steps[to].at < far) {
+        to++;
+    }
+    return to;
 }
 
 function playNotes(pitches, chord) {
     stopPreview();
     previewNotes = pitches.slice();
     preview = chord || null;
-    for (var i = 0; i < previewNotes.length; i++) {
-        outlet(0, previewNotes[i], 96);
+    var list = [];
+    var i;
+    for (i = 0; i < previewNotes.length; i++) {
+        list.push([previewNotes[i], 0, 900]);
+    }
+    previewFar = farPlay(list, showsPads());
+    if (!previewFar) {
+        for (i = 0; i < previewNotes.length; i++) {
+            outlet(0, previewNotes[i], 96);
+        }
     }
     previewTask = new Task(stopPreview, this);
-    previewTask.schedule(900);
+    previewTask.schedule(900 + (previewFar ? PLAN_LEAD : 0));
     mgraphics.redraw();
 }
 
 function inside(rect, x, y) {
     return x >= rect[0] && x <= rect[0] + rect[2] && y >= rect[1] && y <= rect[1] + rect[3];
+}
+
+// On the title card of a tune the second button plays it to the player.
+function canListen() {
+    return phase === "intro" && current.kind === "melody" && steps.length > 0;
 }
 
 // What the big button does right now, and what is written on it.
@@ -7765,6 +8450,14 @@ function act(x, y, now) {
     } else if (inside(BUTTONS.restart, x, y)) {
         if (phase === "run" || phase === "done") {
             startLesson();
+        } else if (canListen()) {
+            // on the title card of a tune the button plays it, or stops it
+            if (tunePlay) {
+                stopPreview();
+            } else {
+                playTune(0, steps.length);
+            }
+            return true;
         }
     } else if (inside(BUTTONS.main, x, y)) {
         var action = mainAction();
@@ -7775,7 +8468,11 @@ function act(x, y, now) {
         } else if (action === "ГОТОВО") {
             completeStep();
         } else if (action === "ПОСЛУШАТЬ") {
-            playNotes(currentStep().show, currentStep().chord);
+            if (currentStep().tune) {
+                playTune(step, tuneStop(step));
+            } else {
+                playNotes(currentStep().show, currentStep().chord);
+            }
             return true;
         }
     } else {
@@ -7808,8 +8505,12 @@ function act(x, y, now) {
 function tick() {
     clock++;
     hearOthers();
-    if (clock === 24) {
-        selfCheck();    // two seconds in: Ableton has finished loading the device
+    helpOthers();
+    // Two seconds in Ableton has finished loading the device. Only a copy on
+    // the screen checks itself: the others would write over its report.
+    if (!probed && clock >= 24 && clock - paintedAt < 24) {
+        probed = true;
+        selfCheck();
     }
     if (saveAt >= 0 && clock >= saveAt) {
         saveAt = -1;
@@ -7898,6 +8599,7 @@ function tick() {
 }
 
 var paintedAt = -1000;      // tick of the latest paint: the device is on the screen
+var probed = false;         // the self-check has had its turn
 var shownBefore = false;
 var busyAt = -1000;         // tick of the latest click
 
@@ -7937,6 +8639,7 @@ function startTicker() {
     // what the other copies heard before this one woke up is in the past
     var b = theBand();
     bandSeq = b ? Number(b.seq) || 0 : 0;
+    planSeen = b ? parseInt(String(b.plan || ""), 10) || 0 : 0;
     ticker = new Task(tick, this);
     ticker.interval = TICK_MS;
     ticker.repeat();
@@ -7951,6 +8654,7 @@ function notifydeleted() {
         ticker.cancel();
     }
     stopPreview();
+    stopSinging();
 }
 
 // ---------------------------------------------------------------- drawing
@@ -8129,7 +8833,9 @@ function keyStates() {
             continue;
         }
         var good = true;
-        if (playing) {
+        if (current.kind === "melody") {
+            good = heldGood[held[i]] !== false;
+        } else if (playing) {
             good = s.drums ? s.drums.indexOf(held[i]) >= 0
                  : s.pcs.indexOf(held[i] % 12) >= 0 || (s.hold && s.hold.indexOf(held[i] % 12) >= 0);
         }
@@ -8197,7 +8903,50 @@ function drawKeyboard() {
     if (inJam()) {
         markKeys(states);
     }
+    // In a tune the key after this one carries a small bar, so the hand can
+    // get ready for it.
+    var now = currentStep();
+    if (now && now.tune && steps[step + 1]) {
+        var after = foldIntoRange(steps[step + 1].show[0]);
+        if (states[after] === undefined) {
+            var bar = keyMark(after);
+            px(bar[0], bar[1], bar[2], bar[3], CYAN);
+        }
+    }
     flush();
+}
+
+// The tune as a ribbon: time runs to the right, higher notes stand higher,
+// a longer note is a longer dash. "at" is the step that stands on the line
+// of now, "lead" is how far from the left edge that line is.
+function drawRibbon(left, top, width, height, at, lead) {
+    var unitPx = 16 / (current.rhythm || 2);
+    var low = 127, high = 0;
+    var i;
+    for (i = 0; i < steps.length; i++) {
+        low = Math.min(low, steps[i].show[0]);
+        high = Math.max(high, steps[i].show[0]);
+    }
+    var tall = height > 16 ? 3 : 2;
+    var room = height - tall - 2;
+    px(left, top, width, height, NIGHT);
+    px(left + lead - 1, top, 1, height, STEEL);
+    var start = steps[at].at;
+    for (i = 0; i < steps.length; i++) {
+        var x = left + lead + Math.round((steps[i].at - start) * unitPx);
+        var w = Math.max(2, Math.round(steps[i].sound * unitPx) - 1);
+        if (x + w <= left + 1) {
+            continue;
+        }
+        if (x >= left + width - 1) {
+            break;
+        }
+        var from = Math.max(x, left + 1);
+        var to = Math.min(x + w, left + width - 1);
+        var y = top + 1 + Math.round((high - steps[i].show[0]) * room / Math.max(high - low, 5));
+        var colour = i < at ? GREEN : (i > at ? SKY : (tunePlay ? CYAN : (clock % 8 < 4 ? YELLOW : ORANGE)));
+        px(from, y, to - from, tall, colour);
+    }
 }
 
 // Where the mark of a key goes: a small bar under the black keys for a white
@@ -9008,7 +9757,16 @@ function drawTarget() {
             var runs = (progress.done[current.id] > 0 ? 1 : 0) + (progress.reps[current.id] || 0);
             status = runs > 0 ? "ПРОЙДЕНА РАЗ: " + runs + ". ЗА КАЖДЫЙ ПОВТОР +" + REPEAT_PAY + " ОЧКОВ" : "КАЖДЫЙ РАЗ НОВОЕ ЗАДАНИЕ. НАЖМИ СТАРТ";
         }
+        if (current.clipPart !== undefined && steps.length === 0) {
+            status = "НОТ ПОКА НЕТ: ПРОЧТИ СТРОКУ КАК";
+        }
+        if (clock - soundlessAt < 60) {
+            status = "НЕТ ЗВУКА: ТУТ БАРАБАНЫ";
+        }
         label(status, KX, 33, 1, clock % 12 < 8 ? YELLOW : ORANGE, LEFT);
+        if (current.kind === "melody" && steps.length > 0) {
+            drawRibbon(KX + 250, 31, TEXT_RIGHT - KX - 250, 14, tunePlay ? tunePlay.shown : 0, 8);
+        }
         return;
     }
     if (phase === "done") {
@@ -9024,6 +9782,9 @@ function drawTarget() {
         return;
     }
     var s = steps[step];
+    if (s.tune) {
+        drawRibbon(KX + 92, 5, TEXT_RIGHT - KX - 238, 22, tunePlay ? tunePlay.shown : step, 24);
+    }
     width = headline(s.label, KX, 5, s.sub ? 170 : TEXT_RIGHT - KX - 120, achieved ? LIME : (wrong ? RED : WHITE));
     if (s.sub) {
         label(s.sub, KX + width + 10, 6, 1, WHITE, LEFT);
@@ -9034,7 +9795,9 @@ function drawTarget() {
     if (achieved) {
         label(s.hold ? "ВЕРНО! ДАЛЬШЕ" : "ВЕРНО! ОТПУСТИ", TEXT_RIGHT, 6, 1, LIME, RIGHT);
     } else if (wrong) {
-        label(s.drums ? "НЕ ТОТ ПЭД" : "ЕСТЬ ЛИШНЯЯ НОТА", TEXT_RIGHT, 6, 1, RED, RIGHT);
+        label(s.drums ? "НЕ ТОТ ПЭД" : (s.tune ? "НЕ ТА НОТА" : "ЕСТЬ ЛИШНЯЯ НОТА"), TEXT_RIGHT, 6, 1, RED, RIGHT);
+    } else if (clock - soundlessAt < 60) {
+        label("НЕТ ЗВУКА: ТУТ БАРАБАНЫ", TEXT_RIGHT, 6, 1, YELLOW, RIGHT);
     } else if (s.manual || (s.live && typeof LiveAPI === "undefined")) {
         label("СДЕЛАЛ? ЖМИ ГОТОВО", TEXT_RIGHT, 6, 1, YELLOW, RIGHT);
     } else if (s.live) {
@@ -9188,7 +9951,11 @@ function drawPanel() {
     buttonCaption(BUTTONS.prev, "<", current.index > 0);
     buttonCaption(BUTTONS.next, ">", current.index < group.lessons.length - 1);
     buttonCaption(BUTTONS.main, action === "" ? "-" : action, action !== "");
-    buttonCaption(BUTTONS.restart, "ЗАНОВО", canRestart);
+    if (canListen()) {
+        buttonCaption(BUTTONS.restart, tunePlay ? "СТОП" : "СЛУШАТЬ", true);
+    } else {
+        buttonCaption(BUTTONS.restart, "ЗАНОВО", canRestart);
+    }
 
     label("СТУПЕНЬ " + (current.group + 1) + "/" + GROUPS.length, PX + PW / 2, 4, 1, SLATE, CENTER);
     label(group.title, PX + PW / 2, 13, 1, groupOpen(current.group) ? YELLOW : RED, CENTER);
@@ -9203,6 +9970,17 @@ function drawPanel() {
         var total = steps.length;
         var done = phase === "done" ? total : (phase === "intro" ? 0 : step);
         var blockW = Math.max(3, Math.min(12, Math.floor(PW / total)));
+        if (total * 3 > PW) {
+            // more steps than blocks have room for (a long tune): one bar
+            var gone = Math.round(PW * done / total);
+            if (gone > 0) {
+                px(PX, 96, gone, 6, LIME);
+            }
+            if (gone < PW) {
+                px(PX + gone, 96, PW - gone, 6, STEEL);
+            }
+            total = 0;
+        }
         for (var i = 0; i < total; i++) {
             var colour = i < done ? LIME : (i === done && phase === "run" ? (clock % 8 < 4 ? YELLOW : ORANGE) : STEEL);
             px(PX + i * blockW, 96, blockW - 1, 6, colour);
@@ -13065,6 +13843,36 @@ function paint() {
 
 function onresize() {
     mgraphics.redraw();
+}
+
+// A copy whose track is not the selected one is never painted, but it has
+// work to do: it hears its track for the copy on the screen and plays notes
+// for it. So the trainer starts by itself two seconds after loading, without
+// waiting for the first paint.
+var wakeTask = null;
+var wakeTries = 0;
+
+function wake() {
+    wakeTask = null;
+    if (ticker) {
+        return;     // it has been painted in the meantime
+    }
+    // Ableton may still be loading the device: until it knows where it lies
+    // on the disk, the points cannot be read. Then it is tried again.
+    if (savePath() === "" && wakeTries < 30) {
+        wakeTries++;
+        wakeTask = new Task(wake, this);
+        wakeTask.schedule(1000);
+        return;
+    }
+    startTicker();
+}
+
+try {
+    wakeTask = new Task(wake, this);
+    wakeTask.schedule(2000);
+} catch (noTask) {
+    wakeTask = null;    // then it starts with its first paint, as it always did
 }
 
 mgraphics.redraw();
