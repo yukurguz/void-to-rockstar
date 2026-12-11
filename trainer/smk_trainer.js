@@ -22,7 +22,7 @@ mgraphics.autofill = 0;
 
 // Shown in the corner of the panel, so it is plain which trainer Ableton has
 // loaded. release.py refuses to pack a release under any other number.
-var VERSION = "0.12.0";
+var VERSION = "0.13.0";
 
 var W = 986;      // wheel, keyboard, panel and stage side by side: see the geometry below
 var H = 169;
@@ -59,6 +59,7 @@ var CYAN = addColor("73eff7");
 var ORANGE_DIM = addColor("8f4a3d");
 var GREEN_DIM = addColor("1f6b47");
 var PLUM = addColor("5d275d");
+var FRAGMENT_SHADE = addColor("332a35");
 
 function shiftHue(rgb, degrees) {
     var r = rgb[0], g = rgb[1], b = rgb[2];
@@ -188,6 +189,7 @@ var GLYPH_SOURCE = {
     "9": ".###.|#...#|#...#|.####|....#|....#|.###.",
     ".": ".|.|.|.|.|.|#",
     ",": "..|..|..|..|..|.#|#.",
+    "'": ".#|.#|#.|..|..|..|..",
     ":": ".|.|#|.|.|#|.",
     "!": "#|#|#|#|#|.|#",
     "?": ".###.|#...#|....#|...#.|..#..|.....|..#..",
@@ -457,8 +459,10 @@ function english(s) {
 
 var layouts = {};
 
-function layout(s) {
-    s = english(s);
+function layout(s, literal) {
+    if (!literal) {
+        s = english(s);
+    }
     var cached = layouts[s];
     if (cached) {
         return cached;
@@ -486,8 +490,8 @@ var CENTER = 1;
 var RIGHT = 2;
 
 // Draws text with its top-left corner at (x, y); returns the width in pixels.
-function label(s, x, y, scale, colour, align) {
-    var line = layout(s);
+function label(s, x, y, scale, colour, align, literal) {
+    var line = layout(s, literal);
     var left = x;
     if (align === CENTER) {
         left = Math.round(x - line.w * scale / 2);
@@ -1306,9 +1310,19 @@ function drillTempos() {
 // Gives a training lesson its next exercise.
 function renew(item) {
     if (item.clipPart !== undefined) {
+        var local = item.song && compositionLibrary[item.song];
         // A tune out of the player's own clip is read anew every time the
         // lesson is opened. Ableton is not asked while the script loads.
-        var found = typeof ticker !== "undefined" && ticker ? clipTune(item.clipPart) : { data: "", hint: CLIP_HOW };
+        var found;
+        if (local) {
+            var duration = Math.round(Number(local.durationBeats) * CLIP_UNIT);
+            found = { data: tuneData(upperVoice(local.notes), 0, isFinite(duration) ? duration : undefined),
+                      tempo: local.tempo, hint: COMPOSITION_PLAY };
+        } else if (typeof ticker !== "undefined" && ticker) {
+            found = clipTune(item.clipPart, item.clipNames);
+        } else {
+            found = { data: "", hint: item.clipNames ? COMPOSITION_HOW : CLIP_HOW };
+        }
         item.data = found.data;
         item.tempo = found.tempo || 100;
         item.hint = caps(found.hint);
@@ -2241,14 +2255,28 @@ function upperVoice(notes) {
 
 // One part of the clip (or all of it, part = -1) as a tune for tuneSteps(),
 // with what to tell the player about it.
-function clipTune(part) {
-    var notes = clipToLearn();
+function clipTune(part, clipNames) {
+    var selected = clipNames && selectedCompositionNotes(clipNames);
+    var notes = clipNames ? (selected && selected.notes) : clipToLearn();
     if (notes === null) {
-        return { data: "", hint: "Этот урок работает только внутри Ableton: ноты мелодии тренажёр берёт из клипа." };
+        return { data: "", hint: clipNames ? COMPOSITION_HOW
+            : "Этот урок работает только внутри Ableton: ноты мелодии тренажёр берёт из клипа." };
     }
     var line = upperVoice(notes);
+    if (selected && selected.end !== undefined) {
+        line = line.filter(function (note) { return note.at < selected.end; });
+        if (line.length) {
+            var last = line[line.length - 1];
+            last.sound = Math.min(last.sound, selected.end - last.at);
+        }
+    }
     if (line.length === 0) {
-        return { data: "", hint: CLIP_HOW };
+        return { data: "", hint: clipNames ? COMPOSITION_HOW : CLIP_HOW };
+    }
+    var tempo = Number(liveGet("live_set", "tempo"));
+    tempo = tempo >= 20 && tempo <= 999 ? tempo : 100;
+    if (clipNames) {
+        return { data: tuneData(line, selected.start, selected.end), tempo: tempo, hint: COMPOSITION_PLAY };
     }
     // Parts of four bars, counted from the bar of the first note; a long clip
     // gets longer parts, so that the lessons cover all of it.
@@ -2276,10 +2304,20 @@ function clipTune(part) {
         return { data: "", hint: part >= count ? "В этом клипе частей: " + count + ". Такой части в нём нет: открой урок с меньшим номером."
                                                : "В этой части клипа нет нот: в мелодии пауза. Открой соседнюю часть." };
     }
+    var bars = (1 + (from - origin) / CLIP_BAR) + "-" + ((to - origin) / CLIP_BAR);
+    return { data: tuneData(picked), tempo: tempo,
+             hint: "В клипе частей: " + count + (inPart > CLIP_MOST ? ". Здесь первые 200 нот" : ". Здесь такты " + bars)
+                   + ". Синяя клавиша сейчас, полоска на клавише потом. Октава любая." };
+}
+
+function tuneData(line, start, end) {
     var tokens = [];
-    for (var k = 0; k < picked.length; k++) {
-        var n = picked[k];
-        var span = k + 1 < picked.length ? picked[k + 1].at - n.at : n.sound;
+    if (line.length && line[0].at > start) {
+        tokens.push("-:" + (line[0].at - start));
+    }
+    for (var k = 0; k < line.length; k++) {
+        var n = line[k];
+        var span = k + 1 < line.length ? line[k + 1].at - n.at : Math.max(n.sound, (end || 0) - n.at);
         var sound = Math.min(n.sound, span);
         var key = n.pitch;
         while (key < 12) {
@@ -2293,11 +2331,7 @@ function clipTune(part) {
             tokens.push("-:" + (span - sound));
         }
     }
-    var tempo = Number(liveGet("live_set", "tempo"));
-    var bars = (1 + (from - origin) / CLIP_BAR) + "-" + ((to - origin) / CLIP_BAR);
-    return { data: tokens.join(" "), tempo: tempo >= 20 && tempo <= 999 ? tempo : 100,
-             hint: "В клипе частей: " + count + (inPart > CLIP_MOST ? ". Здесь первые 200 нот" : ". Здесь такты " + bars)
-                   + ". Синяя клавиша сейчас, полоска на клавише потом. Октава любая." };
+    return tokens.join(" ");
 }
 
 // title, the part of the clip (-1 = the whole clip), points
@@ -2315,6 +2349,306 @@ function fromClip(title, part, pts) {
     lessons.push(fromClip("Из клипа: целиком", -1, 120));
     GROUPS.push({ id: "ownmelody", title: "Своя мелодия", need: 100, shelf: true, lessons: lessons });
 }());
+
+// Named lessons use the selected MIDI clip, never an unrelated clip on the track.
+var COMPOSITION_HOW = "В библиотеке нет этой мелодии. Можно выбрать одноимённый MIDI-клип.";
+var COMPOSITION_WHY = "Слушай мелодию или нажми Старт и сыграй её по подсвеченным клавишам.";
+var COMPOSITION_PLAY = "Синяя клавиша сейчас, полоска на клавише потом. Октава любая.";
+var COMPOSITIONS = [];
+var compositionLibrary = {};
+var midiImportMessage = "";
+
+function readCompositionText(path) {
+    var file;
+    try {
+        if (!path) {
+            return "";
+        }
+        file = new File(path, "read");
+        if (!file.isopen) {
+            return "";
+        }
+        var text = "";
+        while (file.position < file.eof) {
+            var chunk = file.readstring(12000);
+            if (!chunk) {
+                break;
+            }
+            text += chunk;
+        }
+        return text;
+    } finally {
+        if (file && file.isopen) {
+            file.close();
+        }
+    }
+}
+
+function readCompositionLibrary() {
+    try {
+        var saved = JSON.parse(readCompositionText(localCompositionPath() || savePath("smk_compositions.json")));
+        var library = {};
+        for (var i = 0; i < COMPOSITIONS.length; i++) {
+            var id = COMPOSITIONS[i].song;
+            var tune = saved && saved[id];
+            if (tune && tune.notes instanceof Array && tune.notes.length && tune.tempo >= 20 && tune.tempo <= 999) {
+                library[id] = tune;
+            }
+        }
+        return library;
+    } catch (error) {
+        return {};
+    }
+}
+
+function localCompositionPath() {
+    var path = savePath("smk_compositions_path.txt");
+    if (path) {
+        var file = new File(path, "read");
+        if (file.isopen) {
+            var location = file.readline(4096).trim();
+            file.close();
+            return location;
+        }
+    }
+    return "";
+}
+
+function compositionName(name) {
+    return String(name).toLowerCase().replace(/\.midi?$/, "").replace(/[^a-z0-9а-яё]/g, "");
+}
+
+function selectedCompositionNotes(names) {
+    if (typeof LiveAPI === "undefined") {
+        return null;
+    }
+    var clip = liveFresh("live_set view detail_clip");
+    if (clip && liveNumber(clip, "is_midi_clip") === 1
+            && names.indexOf(compositionName(liveText(clip, "name"))) >= 0) {
+        var start = liveNumber(clip, "start_marker");
+        var end = liveNumber(clip, "end_marker");
+        var marked = isFinite(start) && isFinite(end) && end > start;
+        return { notes: notesOfClip(clip, marked ? start : 0, marked ? end - start : 2048) || [],
+                 start: marked ? Math.round(start * CLIP_UNIT) : undefined,
+                 end: marked ? Math.round(end * CLIP_UNIT) : undefined };
+    }
+    return null;
+}
+
+(function () {
+    var compositions = [
+        ["mario", "Марио: Ground Theme", "Ground Theme", "Mario: Ground Theme", "Super Mario Bros", "Mario", "Марио"],
+        ["doom", "DOOM: At Doom's Gate", "At Doom's Gate", "Doom"],
+        ["duke-nukem", "Duke Nukem 3D: Grabbag", "Grabbag", "Duke Nukem", "Duke Nukem 3D"],
+        ["firestarter", "The Prodigy: Firestarter", "Firestarter", "Prodigy Firestarter"],
+        ["omen", "The Prodigy: Omen", "Omen", "Prodigy Omen"],
+        ["magic-fly", "Space: Magic Fly", "Magic Fly"],
+        ["just-blue", "Space: Just Blue", "Just Blue"],
+        ["pop-corn", "JMJ: Pop Corn", "Pop Corn", "Jean-Michel Jarre Pop Corn"],
+        ["magnetic-fields", "JMJ: Magnetic Fields Pt. 2", "Magnetic Fields", "Magnetic Fields Pt. 2", "Magnetic Fields Part 2",
+         "JMJ Magnetic Fields Part 2", "Les Chants Magnétiques Part 2"],
+        ["symphony", "Space: Symphony", "Symphony"],
+        ["pulstar", "Vangelis: Pulstar", "Pulstar"],
+        ["space-melody", "Артемьев: Space Melody", "Space Melody", "Artemyev: Space Melody", "Edward Artemyev Space Melody"]
+    ];
+    var tetris = tune("Тетрис: Коробейники", KOROBEINIKI_1 + " | " + KOROBEINIKI_2,
+                      "Две фразы народной мелодии. Сыграй их подряд и сохрани ровный ритм в паузах.", 2, 120, "Am", 140, true);
+    tetris.song = "tetris";
+    tetris.hint = COMPOSITION_PLAY;
+    COMPOSITIONS.push(tetris);
+    for (var i = 0; i < compositions.length; i++) {
+        var names = compositions[i];
+        COMPOSITIONS.push(lesson(names[1], "melody", "", COMPOSITION_WHY, {
+            song: names[0], rhythm: CLIP_UNIT, pts: 120, clipPart: -1,
+            clipNames: names.slice(1).map(compositionName), task: TUNE_TASK
+        }));
+    }
+    for (i = 0; i < COMPOSITIONS.length; i++) {
+        var item = COMPOSITIONS[i];
+        renew(item);
+        item.group = -1;
+        item.id = "compositions/" + i;
+        item.index = i;
+        item.title = caps(item.title);
+        item.why = caps(item.why);
+        item.hint = caps(item.hint || DEFAULT_HINT[item.kind]);
+        item.task = caps(item.task);
+    }
+}());
+
+var firstImportedComposition = COMPOSITIONS.length;
+var unsavedMidiImports = {};
+
+function importedMidiPath() {
+    var library = localCompositionPath();
+    var slash = Math.max(library.lastIndexOf("/"), library.lastIndexOf("\\"));
+    return slash >= 0 ? library.substring(0, slash + 1) + "smk_imported_midis.jsonl"
+                      : savePath("smk_imported_midis.jsonl");
+}
+
+function addImportedMidi(record) {
+    for (var i = firstImportedComposition; i < COMPOSITIONS.length; i++) {
+        var previous = COMPOSITIONS[i];
+        if (previous.id === record.id) {
+            previous.data = record.data;
+            previous.tempo = record.tempo;
+            return previous;
+        }
+    }
+    var item = lesson(record.name, "melody", record.data, caps(COMPOSITION_WHY), {
+        imported: true, song: record.id, id: record.id, group: -1, index: COMPOSITIONS.length,
+        rhythm: CLIP_UNIT, tempo: record.tempo, hint: caps(COMPOSITION_PLAY), pts: 120, task: caps(TUNE_TASK)
+    });
+    COMPOSITIONS.push(item);
+    return item;
+}
+
+function loadImportedMidis() {
+    try {
+        var rows = readCompositionText(importedMidiPath()).split("\n");
+        for (var i = 0; i < rows.length; i++) {
+            if (!rows[i]) {
+                continue;
+            }
+            try {
+                var record = JSON.parse(rows[i]);
+                if (record && /^imported\/[0-9]+-[0-9]+$/.test(record.id) && typeof record.name === "string"
+                        && typeof record.data === "string" && record.data.length && record.tempo >= 20 && record.tempo <= 999
+                        && !unsavedMidiImports[record.id]) {
+                    addImportedMidi(record);
+                }
+            } catch (error) {
+                // A partial last record does not affect previously imported files.
+            }
+        }
+    } catch (error) {
+        // Keep the session copies if the library cannot be opened.
+    }
+}
+
+function rememberImportedMidi(record) {
+    var file;
+    try {
+        var path = importedMidiPath();
+        if (!path) {
+            return false;
+        }
+        file = new File(path, "readwrite");
+        if (!file.isopen) {
+            file = new File(path, "read");
+            if (file.isopen) {
+                return false;
+            }
+            file = new File(path, "write");
+        }
+        if (!file.isopen) {
+            return false;
+        }
+        file.position = file.eof;
+        var start = file.position;
+        // Start a new line even after a partially written record. Escape the filename
+        // for the legacy file writer, so Unicode names round-trip in the library.
+        var text = "\n" + JSON.stringify(record).replace(/[^\x00-\x7f]/g, function (ch) {
+            return "\\u" + ("000" + ch.charCodeAt(0).toString(16)).slice(-4);
+        }) + "\n";
+        for (var i = 0; i < text.length; i += 12000) {
+            file.writestring(text.substring(i, i + 12000));
+        }
+        return file.position >= start + text.length;
+    } catch (error) {
+        return false;
+    } finally {
+        if (file && file.isopen) {
+            file.close();
+        }
+    }
+}
+
+// Explicitly selected files only. All import happens inside Max on this machine.
+function import_midi(path) {
+    if (!inCompositions() || !path) {
+        return;
+    }
+    var file;
+    var record;
+    try {
+        if (!/\.midi?$/i.test(path)) {
+            throw new Error("Not a MIDI filename");
+        }
+        file = new File(path, "read");
+        if (!file.isopen || !(file.eof >= 14 && file.eof <= 16 * 1024 * 1024)) {
+            throw new Error("Unreadable MIDI file");
+        }
+        var bytes = [];
+        while (bytes.length < file.eof) {
+            var chunk = file.readbytes(Math.min(16384, file.eof - bytes.length));
+            if (!chunk.length) {
+                throw new Error("Incomplete MIDI file");
+            }
+            for (var i = 0; i < chunk.length; i++) {
+                bytes.push(chunk[i]);
+            }
+        }
+        var tune = parseMidiFile(bytes);
+        var name = caps(path.replace(/^.*[\\/]/, "").replace(/\.midi?$/i, ""));
+        var fingerprint = 0;
+        var alternate = 5381;
+        for (var j = 0; j < path.length; j++) {
+            fingerprint = (fingerprint * 31 + path.charCodeAt(j)) >>> 0;
+            alternate = (alternate * 33 ^ path.charCodeAt(j)) >>> 0;
+        }
+        record = { id: "imported/" + fingerprint + "-" + alternate, name: name,
+                   tempo: Math.max(20, Math.min(999, tune.tempo)),
+                   data: tuneData(upperVoice(tune.notes), 0, Math.round(tune.durationBeats * CLIP_UNIT)) };
+        if (!record.data) {
+            throw new Error("MIDI file has no notes to play");
+        }
+    } catch (error) {
+        midiImportMessage = "НЕ УДАЛОСЬ ПРОЧИТАТЬ MIDI";
+        mgraphics.redraw();
+        return;
+    } finally {
+        if (file && file.isopen) {
+            file.close();
+        }
+    }
+    var item = addImportedMidi(record);
+    selectLesson(item);
+    if (rememberImportedMidi(record)) {
+        delete unsavedMidiImports[record.id];
+    } else {
+        unsavedMidiImports[record.id] = true;
+        midiImportMessage = "MIDI ОТКРЫТ ДО ПЕРЕЗАПУСКА";
+    }
+    mgraphics.redraw();
+}
+
+function openMidiChooser() {
+    var chooser, route, createdChooser;
+    try {
+        try {
+            chooser = this.patcher.getnamed("smk_midi_chooser");
+        } catch (error) {
+            chooser = null;
+        }
+        if (!chooser || chooser.valid === false) {
+            // A running device from an older build has the new script but not
+            // the two boxes yet. Install them in this instance only.
+            createdChooser = this.patcher.newdefault(356, 390, "opendialog", ".mid", ".midi");
+            chooser = createdChooser;
+            route = this.patcher.newdefault(356, 425, "prepend", "import_midi");
+            this.patcher.hiddenconnect(chooser, 0, route, 0);
+            this.patcher.hiddenconnect(route, 0, this.box, 0);
+            chooser.varname = "smk_midi_chooser";
+        }
+        chooser.message("bang");
+    } catch (error) {
+        if (route && route.valid !== false) { this.patcher.remove(route); }
+        if (createdChooser && createdChooser.valid !== false) { this.patcher.remove(createdChooser); }
+        midiImportMessage = "НЕ УДАЛОСЬ ОТКРЫТЬ ДИАЛОГ MIDI";
+        mgraphics.redraw();
+    }
+}
 
 // ----------------------------------------------------------------- courses
 
@@ -4842,6 +5176,88 @@ function inJam() {
     return current === FREE;
 }
 
+var compositionReturn = null;
+var lastComposition = 0;
+var savedFragments = {};
+var activeFragment = null;
+var fragmentLoop = false;
+
+function inCompositions() {
+    return !!current.song;
+}
+
+function tuneEnd() {
+    var last = steps[steps.length - 1];
+    return last.at + last.span;
+}
+
+// Practice uses onsets in [start, end), while the brackets store musical time.
+function noteAtOrAfter(time) {
+    var low = 0, high = steps.length;
+    while (low < high) {
+        var middle = Math.floor((low + high) / 2);
+        if (steps[middle].at < time) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+function fragmentRange(start, end) {
+    return { start: start, end: end, from: noteAtOrAfter(start), to: noteAtOrAfter(end), data: current.data };
+}
+
+function restoreFragment() {
+    if (!inCompositions() || steps.length === 0) {
+        return null;
+    }
+    var saved = savedFragments[current.id];
+    if (saved && saved.data === current.data) {
+        return saved;
+    }
+    delete savedFragments[current.id];
+    var bar = 4 * (current.rhythm || 2);
+    var start = steps[0].at >= 2 * bar ? Math.floor(steps[0].at / bar) * bar : 0;
+    return fragmentRange(start, Math.min(start + 2 * bar, tuneEnd()));
+}
+
+function emptyFragment() {
+    return activeFragment && activeFragment.from === activeFragment.to;
+}
+
+function firstFragmentSound() {
+    var from = activeFragment.from;
+    var previous = steps[from - 1];
+    return previous && previous.at + previous.sound > activeFragment.start ? from - 1 : from;
+}
+
+function lessonFirst() {
+    return activeFragment ? activeFragment.from : 0;
+}
+
+function lessonEnd() {
+    return activeFragment ? activeFragment.to : steps.length;
+}
+
+function partialFragment() {
+    return activeFragment && (activeFragment.from !== 0 || activeFragment.to !== steps.length);
+}
+
+function toggleCompositions() {
+    if (inCompositions()) {
+        fragmentLoop = false;
+        selectLesson(compositionReturn || LESSONS[0]);
+        compositionReturn = null;
+    } else {
+        compositionReturn = current;
+        compositionLibrary = readCompositionLibrary();
+        loadImportedMidis();
+        selectLesson(COMPOSITIONS[lastComposition]);
+    }
+}
+
 function jamScale() {
     return MOODS[jam.mood][3];
 }
@@ -5343,11 +5759,11 @@ var progress = { v: 1, points: 0, done: {}, reps: {}, last: "start/0" };
 var pathDone = 0;
 var pathTotal = LESSONS.filter(function (item) { return item.kind !== "free"; }).length;
 
-function savePath() {
+function savePath(name) {
     try {
         var file = this.patcher.filepath;
         var slash = Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\"));
-        return slash < 0 ? "" : file.substring(0, slash + 1) + SAVE_NAME;
+        return slash < 0 ? "" : file.substring(0, slash + 1) + (name || SAVE_NAME);
     } catch (error) {
         return "";
     }
@@ -5498,7 +5914,9 @@ function saveProgress() {
         progress.lang = lang;
         progress.who = me;
         progress.stamp = Math.max(nowMs(), lastDiskStamp + 1, seenStamp + 1);
-        progress.step = phase === "run" && current !== FREE && !current.gen && current.clipPart === undefined ? step : -1;
+        if (!inCompositions()) {
+            progress.step = phase === "run" && current !== FREE && !current.gen && current.clipPart === undefined ? step : -1;
+        }
         seenStamp = progress.stamp;
         var file = new File(path, "write", "TEXT");
         if (!file.isopen) {
@@ -5528,6 +5946,10 @@ function followOthers() {
     seenStamp = disk.stamp;
     if (disk.lang === "en" || disk.lang === "ru") {
         setLanguage(disk.lang);
+    }
+    if (inCompositions()) {
+        mergeDisk();
+        return;
     }
     var target = null;
     for (var i = 0; i < LESSONS.length; i++) {
@@ -5568,7 +5990,7 @@ function groupOpen(g) {
 }
 
 function lessonOpen(item) {
-    if (item === FREE) {
+    if (item === FREE || item.song) {
         return true;
     }
     if (!groupOpen(item.group)) {
@@ -5769,12 +6191,15 @@ function clipWith(property, low, high) {
 // The notes of a clip as Ableton hands them out: a text that holds a list of
 // {pitch, start_time, duration, velocity}. null for an audio clip.
 function notesOf(path) {
-    var clip = liveFresh(path);
+    return notesOfClip(liveFresh(path), 0, 2048);
+}
+
+function notesOfClip(clip, start, length) {
     if (!clip) {
         return null;
     }
     try {
-        var raw = clip.call("get_notes_extended", 0, 128, 0, 2048);
+        var raw = clip.call("get_notes_extended", 0, 128, start, length);
         if (raw && typeof raw === "object" && !(raw instanceof Array) && raw.notes instanceof Array) {
             return raw.notes;
         }
@@ -6623,10 +7048,11 @@ function currentStep() {
 
 function selectLesson(item) {
     if (tunePlay) {
-        logTune("tune cut by a lesson", tunePlay.next, 0);
+        logTune("tune cut by a lesson", tunePlay.shown, 0);
         stopPreview();
     }
     current = item;
+    midiImportMessage = "";
     renew(item);
     if (item === FREE) {
         applyJam();
@@ -6636,16 +7062,10 @@ function selectLesson(item) {
         setKey(item.key || "C");
     }
     steps = buildSteps(item);
-    step = 0;
-    mistakes = 0;
-    streak = 0;
-    stepTimes = [];
-    achieved = false;
-    wrong = false;
-    stepMistake = false;
-    heldGood = {};
-    reward = null;
-    confettiStart = -1000;
+    activeFragment = restoreFragment();
+    ribbonOrigin = null;
+    ribbonDrag = null;
+    resetAttempt();
     // The lesson before this one may have been played in another trainer, so
     // the file is looked at; but not on every page while the player leafs
     // through them: once a second is enough.
@@ -6657,13 +7077,30 @@ function selectLesson(item) {
     // Remember where the player is, so the next session opens on the same
     // lesson. Not during start-up: the save file has only just been read.
     // Free play is not a place on the path: it is remembered beside it.
-    if (item !== FREE && progress.last !== item.id) {
+    if (item.song) {
+        lastComposition = item.index;
+    } else if (item !== FREE && progress.last !== item.id) {
         progress.last = item.id;
         if (ticker) {
             saveAt = clock + 6;    // half a second after the last page turned
         }
     }
-    rememberJam();
+    if (!item.song) {
+        rememberJam();
+    }
+}
+
+function resetAttempt() {
+    step = lessonFirst();
+    mistakes = 0;
+    streak = 0;
+    stepTimes = [];
+    achieved = false;
+    wrong = false;
+    stepMistake = false;
+    heldGood = {};
+    reward = null;
+    confettiStart = -1000;
 }
 
 // Turning a page writes nothing by itself: the place is saved once the
@@ -6675,11 +7112,15 @@ function startLesson() {
     if (phase === "locked" || current.kind === "free") {
         return;
     }
+    var replay = tunePlay && tunePlay.loopMs;
     selectLesson(current);
-    if (steps.length === 0) {
+    if (steps.length === 0 || emptyFragment()) {
         return;     // a tune out of a clip, and there is no clip to read
     }
     phase = "run";
+    if (replay && activeFragment && fragmentLoop) {
+        playFragment();
+    }
     rememberBaseline();
     if (ticker) {
         saveAt = clock + 6;
@@ -6687,7 +7128,7 @@ function startLesson() {
 }
 
 function moveLesson(delta) {
-    var list = GROUPS[current.group].lessons;
+    var list = inCompositions() ? COMPOSITIONS : GROUPS[current.group].lessons;
     var index = current.index + delta;
     if (index >= 0 && index < list.length) {
         selectLesson(list[index]);
@@ -6706,6 +7147,9 @@ function firstOpenLesson(g) {
 }
 
 function moveGroup(delta) {
+    if (inCompositions()) {
+        return;
+    }
     var place = current.group + delta;
     if (place >= 0 && place < GROUPS.length) {
         selectLesson(firstOpenLesson(place));
@@ -6716,19 +7160,19 @@ function moveGroup(delta) {
 // first of the next stage. null at the very end, and while the next stage is
 // still shut (nextStageNeeds() tells the two apart).
 function nextLesson() {
-    var list = GROUPS[current.group].lessons;
+    var list = inCompositions() ? COMPOSITIONS : GROUPS[current.group].lessons;
     if (current.index + 1 < list.length) {
         return list[current.index + 1];
     }
     var next = current.group + 1;
-    return next < GROUPS.length && groupOpen(next) ? GROUPS[next].lessons[0] : null;
+    return !inCompositions() && next < GROUPS.length && groupOpen(next) ? GROUPS[next].lessons[0] : null;
 }
 
 // How many points the next stage is still waiting for; 0 if it is open or
 // there is none.
 function nextStageNeeds() {
     var next = current.group + 1;
-    return next < GROUPS.length && !groupOpen(next) ? GROUPS[next].need - progress.points : 0;
+    return !inCompositions() && next < GROUPS.length && !groupOpen(next) ? GROUPS[next].need - progress.points : 0;
 }
 
 // How even the steps were: 100 is a metronome. Uses the spread of the gaps
@@ -6742,7 +7186,8 @@ function evenness() {
     for (var i = 1; i < stepTimes.length; i++) {
         // The notes of a tune are of different lengths: there every gap is
         // measured by the length its note should have.
-        var span = steps[i - 1] && steps[i - 1].span;
+        var previous = steps[lessonFirst() + i - 1];
+        var span = previous && previous.span;
         gaps.push((stepTimes[i] - stepTimes[i - 1]) / (span || 1));
         sum += gaps[i - 1];
     }
@@ -6764,7 +7209,8 @@ function tempoPlayed() {
     }
     var units = 0;
     for (var i = 0; i < stepTimes.length - 1; i++) {
-        units += (steps[i] && steps[i].span) || 1;
+        var s = steps[lessonFirst() + i];
+        units += (s && s.span) || 1;
     }
     var mean = (stepTimes[stepTimes.length - 1] - stepTimes[0]) / units;
     return Math.round(60000 / (mean * current.rhythm));
@@ -6773,6 +7219,9 @@ function tempoPlayed() {
 function finishLesson() {
     phase = "done";
     confettiStart = clock;
+    if (partialFragment()) {
+        return;
+    }
     var base = current.pts || Math.max(50, steps.length * 10);
     var lines = ["УРОК: " + base];
     var total = base;
@@ -6803,9 +7252,12 @@ function finishLesson() {
     }
     saveProgress();
     var opened = [];
-    var following = GROUPS[current.group].lessons[current.index + 1];
-    if (best === 0 && following && !GROUPS[current.group].shelf) {
-        opened.push("УРОК " + following.title);
+    if (best === 0 && !inCompositions()) {
+        var group = GROUPS[current.group];
+        var following = group.lessons[current.index + 1];
+        if (following && !group.shelf) {
+            opened.push("УРОК " + following.title);
+        }
     }
     for (g = 0; g < GROUPS.length; g++) {
         if (!openBefore[g] && groupOpen(g)) {
@@ -6887,13 +7339,22 @@ function advance() {
     wrong = false;
     stepMistake = false;
     step++;
-    if (step >= steps.length) {
-        finishLesson();
-    } else {
-        rememberBaseline();
-        if (ticker) {
-            saveAt = clock + 6;
+    if (step >= lessonEnd()) {
+        if (!activeFragment || !fragmentLoop) {
+            finishLesson();
+            return;
         }
+        // A new pass starts on the first note, with its own timing and mistakes.
+        // Keys the player still holds retain their state until a real note-off.
+        step = lessonFirst();
+        mistakes = 0;
+        streak = 0;
+        stepTimes = [];
+        ribbonOrigin = null;
+    }
+    rememberBaseline();
+    if (ticker) {
+        saveAt = clock + 6;
     }
 }
 
@@ -7542,23 +8003,31 @@ var PAD_W = Math.floor(OCTAVES * 7 * KEY_W / 8);     // eight pads take the plac
 
 var PX = TEXT_RIGHT + 12;    // right panel
 var PW = 172;
+var SX = PX + PW + 8;    // stage with the critters
+var SY = 5;
+var SW = 124;
+var SH = 159;
+var GROUND = SY + SH - 18;
+var INTRO_RIBBON = [KX + 250, 29, TEXT_RIGHT - KX - 250, 18];
+var PRACTICE_RIBBON = [KX + 92, 5, TEXT_RIGHT - KX - 238, 24];
+var RIBBON_SCALES = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+var ribbonZoom = 3;
+var ribbonOrigin = null;
+var ribbonDrag = null;
 var BUTTONS = {
     groupPrev: [PX, 4, 18, 14],
     groupNext: [PX + PW - 18, 4, 18, 14],
-    prev: [PX, 32, 18, 14],
-    next: [PX + PW - 18, 32, 18, 14],
+    compositions: [SX + SW + 6, SY, W - SX - SW - 11, SH],
+    importMidi: [PX, 21, PW, 12],
+    loopFragment: [PX + PW - 43, 4, 43, 14],
+    prev: [PX, 34, 18, 14],
+    next: [PX + PW - 18, 34, 18, 14],
     main: [PX, 74, 64, 17],
     restart: [PX + 68, 74, 44, 17],
     free: [PX + 116, 74, 56, 17],
     langRu: [PX - 2, 157, 17, 11],
     langEn: [PX + 16, 157, 17, 11]
 };
-
-var SX = PX + PW + 8;    // stage with the critters
-var SY = 5;
-var SW = 146;
-var SH = 159;
-var GROUND = SY + SH - 18;
 
 var WHITE_PCS = [0, 2, 4, 5, 7, 9, 11];
 var WHITE_INDEX = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]; // for black keys: the white key on the left
@@ -7859,7 +8328,7 @@ function hear(pitch, velocity, pads, foreign) {
     held.sort(function (a, b) { return a - b; });
     if (velocity === 0) {
         delete heldGood[pitch];
-    } else if (tunePlay) {
+    } else if (tunePlay && !tunePlay.loopMs) {
         logTune("tune cut by a key", pitch, foreign ? 1 : 0);
         stopPreview();      // the player takes over from the trainer
     }
@@ -7914,7 +8383,7 @@ function bang() {
 //
 // The copies meet in the band (the Global of Max), where only numbers and
 // texts can be left. So the notes are handed over as a plan, a text:
-//   id | who asks | 1 for pads | the moment of the first note | pitch,at,length; ...
+//   id | who asks | 1 for pads | the moment of the first note | pitch,at,length; ... | optional loop length in ms
 // Every copy looks at the plan on its tick. The first one of the right kind
 // takes it (planBy) and plays it by its own clock from the moment the plan
 // names, so the rhythm does not depend on when it noticed the plan. The copy
@@ -7940,7 +8409,7 @@ function askDrums(now) {
 // Hands notes to a copy on a track of the other kind. list = [[pitch, ms
 // from the start, length in ms], ...]. False if they are to sound here: the
 // track is of the right kind, or there is nobody else to play them.
-function farPlay(list, pads) {
+function farPlay(list, pads, loopMs) {
     var b = theBand();
     var now = nowMs();
     askDrums(now);
@@ -7955,12 +8424,13 @@ function farPlay(list, pads) {
     }
     var rows = [];
     for (var i = 0; i < list.length; i++) {
-        rows.push(list[i][0] + "," + Math.round(list[i][1]) + "," + Math.max(20, Math.round(list[i][2])));
+        rows.push(list[i][0] + "," + Math.round(list[i][1]) + "," + Math.max(1, Math.round(list[i][2])));
     }
     farPlan = (Number(b.planSeq) || 0) + 1;
     b.planSeq = farPlan;
     b.planBy = 0;
-    b.plan = farPlan + "|" + me + "|" + (pads ? 1 : 0) + "|" + (now + PLAN_LEAD) + "|" + rows.join(";");
+    b.plan = farPlan + "|" + me + "|" + (pads ? 1 : 0) + "|" + (now + PLAN_LEAD) + "|" + rows.join(";")
+        + (loopMs ? "|" + loopMs : "");
     return true;
 }
 
@@ -7968,9 +8438,15 @@ function farPlay(list, pads) {
 function farStop() {
     var b = theBand();
     if (b && farPlan) {
+        // Keep a stop through subsequent plans from this copy until receivers see it.
+        b["planStop_" + me] = farPlan;
         b.planStop = farPlan;
     }
     farPlan = 0;
+}
+
+function farStopped(b, id, owner) {
+    return Number(b.planStop) === id || Number(b["planStop_" + owner]) >= id;
 }
 
 // On every tick: tell the others this copy is there, and see whether one of
@@ -7989,7 +8465,7 @@ function helpOthers() {
             b.keysAlive = now;
         }
     }
-    if (singing && Number(b.planStop) === singing.id) {
+    if (singing && farStopped(b, singing.id, singing.owner)) {
         stopSinging();
     }
     var text = String(b.plan || "");
@@ -7998,10 +8474,11 @@ function helpOthers() {
         return;
     }
     var parts = text.split("|");
+    var owner = Number(parts[1]);
     var pads = parts[2] === "1";
     var start = Number(parts[3]);
-    if (parts.length < 5 || Number(parts[1]) === me || pads !== !!myDrums || Number(b.planBy)
-            || Number(b.planStop) === id || now - start > 1000) {
+    if (parts.length < 5 || owner === me || pads !== !!myDrums || Number(b.planBy)
+            || farStopped(b, id, owner) || now - start > 1000) {
         planSeen = id;      // its own, not for this kind of track, taken, called off, or long past
         return;
     }
@@ -8014,10 +8491,10 @@ function helpOthers() {
     }
     planSeen = id;
     b.planBy = me;
-    startSinging(id, start, parts[4]);
+    startSinging(id, owner, start, parts[4], Number(parts[5]) || 0);
 }
 
-function startSinging(id, start, rows) {
+function startSinging(id, owner, start, rows, loopMs) {
     stopSinging();
     var list = [];      // [moment, pitch, velocity]
     var items = rows.split(";");
@@ -8032,7 +8509,7 @@ function startSinging(id, start, rows) {
     }
     // in the order of time; of two things at one moment the letting go comes first
     list.sort(function (a, b) { return a[0] - b[0] || a[2] - b[2]; });
-    singing = { id: id, list: list, index: 0, down: {} };
+    singing = { id: id, owner: owner, list: list, index: 0, down: {}, loopMs: loopMs, offset: 0 };
     singStep();
 }
 
@@ -8043,7 +8520,7 @@ function singStep() {
         return;
     }
     var now = nowMs();
-    while (p.index < p.list.length && p.list[p.index][0] <= now + 2) {
+    while (p.index < p.list.length && p.list[p.index][0] + p.offset <= now + 2) {
         var message = p.list[p.index];
         p.index++;
         outlet(0, message[1], message[2]);
@@ -8054,11 +8531,15 @@ function singStep() {
         }
     }
     if (p.index >= p.list.length) {
-        singing = null;
-        return;
+        if (!p.loopMs || p.list.length === 0) {
+            singing = null;
+            return;
+        }
+        p.index = 0;
+        p.offset += p.loopMs;
     }
     singTask = new Task(singStep, this);
-    singTask.schedule(Math.max(1, p.list[p.index][0] - now));
+    singTask.schedule(Math.max(1, p.list[p.index][0] + p.offset - now));
 }
 
 function stopSinging() {
@@ -8163,27 +8644,38 @@ function runStep() {
 // the ribbon. A note sounds a little shorter than written, so that two of
 // the same pitch in a row are heard as two. Every note is timed from the
 // start of the tune, not from the note before: a late task does not add up.
-function playTune(from, to) {
-    stopPreview();
+function playTune(from, to, scope, bounds) {
     if (from >= to || !steps[from] || !steps[from].tune) {
         return;
     }
+    stopPreview();
     to = Math.min(to, steps.length);
+    ribbonOrigin = null;
     var unitMs = 60000 / ((current.tempo || 100) * (current.rhythm || 2));
+    var start = bounds ? bounds.start : steps[from].at;
+    var first = Math.max(start, steps[from].at);
+    var end = bounds ? bounds.end : steps[to - 1].at + steps[to - 1].span;
+    var duration = (end - first) * unitMs;
+    // Start at the first sound, keeping the original distance between loop repeats.
+    var loopMs = scope === "fragment" && fragmentLoop ? (end - start) * unitMs : 0;
     var list = [];
     for (var i = from; i < to; i++) {
-        list.push([steps[i].show[0], (steps[i].at - steps[from].at) * unitMs, tuneGate(steps[i], unitMs)]);
+        var s = steps[i];
+        var onset = Math.max(s.at, first);
+        var offset = (onset - first) * unitMs;
+        var gate = tuneGate(s, unitMs);
+        if (bounds) {
+            var remaining = (Math.min(end, s.at + s.sound) - onset) * unitMs;
+            gate = Math.min(gate, Math.max(1, remaining - 1));
+        }
+        list.push([s.show[0], offset, gate, i]);
     }
-    previewFar = farPlay(list, false);
-    tunePlay = { next: from, to: to, shown: from, unitMs: unitMs, first: steps[from].at,
-                 start: nowMs() + (previewFar ? PLAN_LEAD : 0), offAt: 0, nextAt: 0 };
+    previewFar = farPlay(list, false, loopMs);
+    tunePlay = { list: list, next: 0, to: to, shown: bounds ? null : from, scope: scope,
+                 first: first, duration: loopMs || duration, loopMs: loopMs,
+                 start: nowMs() + (previewFar ? PLAN_LEAD : 0) };
     logTune(previewFar ? "tune, played by another copy" : "tune", from, to);
-    if (previewFar) {
-        tuneTask = new Task(tuneStep, this);
-        tuneTask.schedule(PLAN_LEAD);
-    } else {
-        tuneStep();
-    }
+    tuneStep();
 }
 
 // How long a note of a tune sounds, in ms.
@@ -8199,39 +8691,38 @@ function tuneStep() {
     }
     releasePreview();
     var now = nowMs();
-    if (p.offAt) {
-        // the note has just been let go: the next one is due at nextAt
-        p.offAt = 0;
-        if (p.nextAt - now > 2) {
-            tuneTask = new Task(tuneStep, this);
-            tuneTask.schedule(p.nextAt - now);
+    var event = p.list[p.next];
+    var due = p.start + (event ? event[1] : p.duration);
+    if (!event && due <= now) {
+        if (p.loopMs) {
+            p.next = 0;
+            p.start += p.loopMs;
+            p.shown = null;
+            event = p.list[0];
+            due = p.start + (event ? event[1] : p.duration);
+        } else {
+            tunePlay = null;
+            logTune(previewFar ? "tune ended, taken by the copy" : "tune ended", p.to, previewFar ? Number(theBand().planBy) % 100000 : 0);
+            if (previewFar) {
+                previewFar = false;
+                farPlan = 0;
+            }
             mgraphics.redraw();
             return;
         }
     }
-    if (p.next >= p.to) {
-        tunePlay = null;
-        logTune(previewFar ? "tune ended, taken by the copy" : "tune ended", p.next, previewFar ? Number(theBand().planBy) % 100000 : 0);
-        if (previewFar) {
-            previewFar = false;
-            farPlan = 0;
+    if (event && due <= now) {
+        p.shown = event[3];
+        p.next++;
+        previewNotes = [event[0]];
+        if (!previewFar) {
+            outlet(0, event[0], 96);
         }
-        mgraphics.redraw();
-        return;
+        logTune("note", p.shown, event[0]);
+        due += event[2];
     }
-    var s = steps[p.next];
-    var onAt = p.start + (s.at - p.first) * p.unitMs;
-    p.shown = p.next;
-    p.next++;
-    previewNotes = [s.show[0]];
-    if (!previewFar) {
-        outlet(0, s.show[0], 96);
-    }
-    logTune("note", p.shown, s.show[0]);
-    p.offAt = onAt + tuneGate(s, p.unitMs);
-    p.nextAt = onAt + s.span * p.unitMs;
     tuneTask = new Task(tuneStep, this);
-    tuneTask.schedule(Math.max(1, p.offAt - now));
+    tuneTask.schedule(Math.max(1, due - now));
     mgraphics.redraw();
 }
 
@@ -8243,6 +8734,16 @@ function tuneStop(from) {
         to++;
     }
     return to;
+}
+
+function playFragment() {
+    if (activeFragment) {
+        playTune(firstFragmentSound(), activeFragment.to, "fragment", activeFragment);
+    }
+}
+
+function playComposition() {
+    playTune(0, steps.length, "full", { start: 0, end: tuneEnd() });
 }
 
 function playNotes(pitches, chord) {
@@ -8274,6 +8775,153 @@ function canListen() {
     return phase === "intro" && current.kind === "melody" && steps.length > 0;
 }
 
+function ribbonArea() {
+    if (canListen() || (phase === "done" && activeFragment)) {
+        return INTRO_RIBBON;
+    }
+    var s = currentStep();
+    return s && s.tune ? PRACTICE_RIBBON : null;
+}
+
+// Timeline units at the left edge and pixels per unit, shared by drawing and mouse input.
+function ribbonView(rect) {
+    var at = tunePlay ? tunePlay.shown : (phase === "run" ? step : lessonFirst());
+    if (!tunePlay && emptyFragment()) {
+        at = null;
+    }
+    var lead = rect === INTRO_RIBBON ? 8 : 24;
+    var unitPx = 16 * RIBBON_SCALES[ribbonZoom] / (current.rhythm || 2);
+    var time;
+    if (tunePlay && at === null) {
+        time = tunePlay.first;
+    } else if (activeFragment && (emptyFragment() || (!tunePlay && phase !== "run"))) {
+        time = activeFragment.start;
+    } else {
+        time = steps[at].at;
+    }
+    var origin = ribbonOrigin === null ? time - lead / unitPx : ribbonOrigin;
+    return { at: at, origin: origin, unitPx: unitPx };
+}
+
+// Keep at least eight pixels between visible divisions, from bars to 32nd notes.
+function ribbonGridUnits(view) {
+    var beat = current.rhythm || 2;
+    var pixels = beat * view.unitPx;
+    if (pixels < 8) {
+        return 4 * beat;
+    }
+    var divisions = Math.min(8, Math.pow(2, Math.floor(Math.log(pixels / 8) / Math.LN2 + 0.000001)));
+    return beat / divisions;
+}
+
+function ribbonX(rect, view, time) {
+    return rect[0] + Math.round((time - view.origin) * view.unitPx);
+}
+
+function fragmentHandles(rect, view) {
+    var left = rect[0] + 2;
+    var right = rect[0] + rect[2] - 3;
+    var first = ribbonX(rect, view, activeFragment.start);
+    var last = ribbonX(rect, view, activeFragment.end);
+    first = Math.max(left, Math.min(right - 2, first));
+    last = Math.max(first + 2, Math.min(right, last));
+    return [first, last];
+}
+
+function panRibbon(view, delta) {
+    var margin = 8 / view.unitPx;
+    ribbonOrigin = Math.max(-margin, Math.min(tuneEnd() - margin, view.origin + delta / view.unitPx));
+}
+
+function beginRibbonDrag(x, y) {
+    ribbonDrag = null;
+    var rect = activeFragment && ribbonArea();
+    if (!rect || !inside(rect, x, y)) {
+        return false;
+    }
+    var view = ribbonView(rect);
+    var handles = fragmentHandles(rect, view);
+    var firstDist = Math.abs(x - handles[0]);
+    var lastDist = Math.abs(x - handles[1]);
+    var handle = -1;
+    if (Math.min(firstDist, lastDist) <= 5) {
+        handle = firstDist === lastDist ? (y < rect[1] + rect[3] / 2 ? 0 : 1) : (firstDist < lastDist ? 0 : 1);
+    }
+    if (tunePlay) {
+        stopPreview();
+    }
+    ribbonOrigin = view.origin;
+    if (handle >= 0) {
+        var edge = handle === 0 ? activeFragment.start : activeFragment.end;
+        if (Math.abs(ribbonX(rect, view, edge) - handles[handle]) > 1) {
+            // Bring a hidden boundary into view before moving its on-screen handle.
+            ribbonOrigin = edge - (handles[handle] - rect[0]) / view.unitPx;
+        }
+    }
+    ribbonDrag = { rect: rect, handle: handle, x: x, offset: handle < 0 ? 0 : x - handles[handle], moved: false };
+    return true;
+}
+
+function moveFragmentEdge(drag) {
+    var rect = drag.rect;
+    var view = ribbonView(rect);
+    var pixel = Math.max(rect[0] + 2, Math.min(rect[0] + rect[2] - 3, drag.x - drag.offset));
+    var time = view.origin + (pixel - rect[0]) / view.unitPx;
+    var end = drag.handle === 1;
+    var grid = ribbonGridUnits(view);
+    var snapped = Math.round(time / grid) * grid;
+    var currentEdge = end ? activeFragment.end : activeFragment.start;
+    if ((time - currentEdge) * (snapped - currentEdge) < 0) {
+        snapped = currentEdge;    // a small movement must not snap a hidden handle backwards
+    }
+    var last = tuneEnd();
+    var gap = Math.min(last, (current.rhythm || 2) / 8);
+    var from = end ? activeFragment.start : Math.max(0, Math.min(activeFragment.end - gap, snapped));
+    var to = end ? Math.min(last, Math.max(activeFragment.start + gap, snapped)) : activeFragment.end;
+    if (activeFragment.start !== from || activeFragment.end !== to) {
+        activeFragment = fragmentRange(from, to);
+        savedFragments[current.id] = activeFragment;
+        if (phase === "done" || emptyFragment()) {
+            phase = "intro";
+        }
+        resetAttempt();
+    }
+}
+
+function ondrag(x, y, button) {
+    var drag = ribbonDrag;
+    if (!drag) {
+        return;
+    }
+    if (x !== drag.x) {
+        var delta = drag.x - x;
+        drag.x = x;
+        drag.moved = true;
+        if (drag.handle < 0) {
+            panRibbon(ribbonView(drag.rect), delta);
+        } else {
+            moveFragmentEdge(drag);
+        }
+    }
+    if (!button) {
+        ribbonDrag = null;
+    }
+    mgraphics.redraw();
+}
+
+function scrollRibbonDrag() {
+    var drag = ribbonDrag;
+    if (!drag || !drag.moved || drag.handle < 0) {
+        return;
+    }
+    var rect = drag.rect;
+    var delta = drag.x <= rect[0] + 6 ? -10 : (drag.x >= rect[0] + rect[2] - 6 ? 10 : 0);
+    if (delta) {
+        panRibbon(ribbonView(rect), delta);
+        moveFragmentEdge(drag);
+    }
+}
+
 // What the big button does right now, and what is written on it.
 function mainAction() {
     var s = currentStep();
@@ -8281,7 +8929,7 @@ function mainAction() {
         return "ГАММА";
     }
     if (phase === "intro") {
-        return "СТАРТ";
+        return emptyFragment() ? "" : "СТАРТ";
     }
     if (phase === "done") {
         return nextLesson() ? "ДАЛЬШЕ" : "";
@@ -8290,6 +8938,9 @@ function mainAction() {
         return "ГОТОВО";
     }
     if (phase === "run" && s && s.show.length > 0) {
+        if (s.tune && inCompositions()) {
+            return tunePlay && tunePlay.scope === "full" ? "СТОП" : "ЦЕЛИКОМ";
+        }
         return "ПОСЛУШАТЬ";
     }
     return "";
@@ -8297,6 +8948,7 @@ function mainAction() {
 
 var lastTurnMs = -10000;    // when the latest turn of a page had been dealt with
 var lastMainMs = -10000;    // the latest click on the big buttons
+var lastLoopMs = -10000;
 var TURN_GUARD_MS = 150;
 
 // One press of the mouse is one action, and that takes care. A mouse button
@@ -8316,11 +8968,26 @@ var TURN_GUARD_MS = 150;
 function onclick(x, y) {
     busyAt = clock;
     var came = nowMs();
-    logClick("click", x, y, came, act(x, y, came));
+    logClick("click", x, y, came, beginRibbonDrag(x, y) || act(x, y, came));
 }
 
 function ondblclick(x, y) {
     logClick("double", x, y, nowMs(), false);
+}
+
+// Zoom only the ribbon under the pointer. Keep the current note on its marker.
+function onwheel(x, y, scrollx, scrolly) {
+    var area = ribbonArea();
+    if (!area || !scrolly || ribbonDrag || !inside(area, x, y)) {
+        return;
+    }
+    var view = ribbonOrigin === null ? null : ribbonView(area);
+    ribbonZoom = Math.max(0, Math.min(RIBBON_SCALES.length - 1, ribbonZoom + (scrolly > 0 ? 1 : -1)));
+    if (view) {
+        var nextView = ribbonView(area);
+        panRibbon(nextView, (x - area[0]) * (nextView.unitPx / view.unitPx - 1));
+    }
+    mgraphics.redraw();
 }
 
 // In self-check mode every call Max makes for the mouse is written down:
@@ -8409,7 +9076,22 @@ function actInJam(x, y) {
 
 // Does what a click at this place asks for; false if the click was not taken.
 function act(x, y, now) {
-    var big = inside(BUTTONS.free, x, y)
+    var importClick = inCompositions() && inside(BUTTONS.importMidi, x, y);
+    if (activeFragment && inside(BUTTONS.loopFragment, x, y)) {
+        // Debounce only the toggle so that Play or Start can follow it immediately.
+        if (now - lastLoopMs < TURN_GUARD_MS) {
+            return false;
+        }
+        lastLoopMs = now;
+        fragmentLoop = !fragmentLoop;
+        if (!fragmentLoop && tunePlay && tunePlay.loopMs) {
+            stopPreview();
+        } else {
+            mgraphics.redraw();
+        }
+        return true;
+    }
+    var big = inside(BUTTONS.compositions, x, y) || inside(BUTTONS.free, x, y) || importClick
         || (!inJam() && (inside(BUTTONS.restart, x, y) || (inside(BUTTONS.main, x, y) && mainAction() !== "ПОСЛУШАТЬ")));
     if (big) {
         // The big buttons change their meaning when pressed (start becomes
@@ -8429,7 +9111,17 @@ function act(x, y, now) {
         if (setLanguage(inside(BUTTONS.langEn, x, y) ? "en" : "ru") && ticker) {
             saveAt = clock + 6;
         }
-    } else if (inside(BUTTONS.free, x, y)) {
+    } else if (inside(BUTTONS.compositions, x, y)) {
+        toggleCompositions();
+    } else if (importClick) {
+        openMidiChooser();
+    } else if (activeFragment && inside(BUTTONS.free, x, y)) {
+        if (tunePlay && tunePlay.scope === "fragment") {
+            stopPreview();
+        } else {
+            playFragment();
+        }
+    } else if (!inCompositions() && inside(BUTTONS.free, x, y)) {
         if (inJam()) {
             leaveJam();
         } else {
@@ -8452,10 +9144,17 @@ function act(x, y, now) {
             startLesson();
         } else if (canListen()) {
             // on the title card of a tune the button plays it, or stops it
-            if (tunePlay) {
+            if (tunePlay && (!activeFragment || tunePlay.scope === "full")) {
                 stopPreview();
             } else {
-                playTune(0, steps.length);
+                if (current.clipNames) {
+                    selectLesson(current);
+                }
+                if (activeFragment) {
+                    playComposition();
+                } else if (canListen()) {
+                    playTune(0, steps.length);
+                }
             }
             return true;
         }
@@ -8467,6 +9166,10 @@ function act(x, y, now) {
             selectLesson(nextLesson());
         } else if (action === "ГОТОВО") {
             completeStep();
+        } else if (action === "ЦЕЛИКОМ") {
+            playComposition();
+        } else if (action === "СТОП") {
+            stopPreview();
         } else if (action === "ПОСЛУШАТЬ") {
             if (currentStep().tune) {
                 playTune(step, tuneStop(step));
@@ -8504,6 +9207,7 @@ function act(x, y, now) {
 
 function tick() {
     clock++;
+    scrollRibbonDrag();
     hearOthers();
     helpOthers();
     // Two seconds in Ableton has finished loading the device. Only a copy on
@@ -8906,7 +9610,7 @@ function drawKeyboard() {
     // In a tune the key after this one carries a small bar, so the hand can
     // get ready for it.
     var now = currentStep();
-    if (now && now.tune && steps[step + 1]) {
+    if (now && now.tune && step + 1 < lessonEnd()) {
         var after = foldIntoRange(steps[step + 1].show[0]);
         if (states[after] === undefined) {
             var bar = keyMark(after);
@@ -8917,24 +9621,54 @@ function drawKeyboard() {
 }
 
 // The tune as a ribbon: time runs to the right, higher notes stand higher,
-// a longer note is a longer dash. "at" is the step that stands on the line
-// of now, "lead" is how far from the left edge that line is.
-function drawRibbon(left, top, width, height, at, lead) {
-    var unitPx = 16 / (current.rhythm || 2);
+// a longer note is a longer dash.
+function drawRibbon(rect) {
+    var left = rect[0], top = rect[1], width = rect[2], height = rect[3];
+    var beatUnits = current.rhythm || 2;
+    var view = ribbonView(rect);
+    var at = view.at;
     var low = 127, high = 0;
     var i;
     for (i = 0; i < steps.length; i++) {
         low = Math.min(low, steps[i].show[0]);
         high = Math.max(high, steps[i].show[0]);
     }
-    var tall = height > 16 ? 3 : 2;
-    var room = height - tall - 2;
-    px(left, top, width, height, NIGHT);
-    px(left + lead - 1, top, 1, height, STEEL);
-    var start = steps[at].at;
+    var tall = height > 20 ? 3 : 2;
+    var room = height - tall - 4;
+    px(left, top, width, 1, SLATE);
+    px(left, top + height - 1, width, 1, SLATE);
+    px(left, top + 1, 1, height - 2, SLATE);
+    px(left + width - 1, top + 1, 1, height - 2, SLATE);
+    px(left + 1, top + 1, width - 2, height - 2, NIGHT);
+    if (activeFragment) {
+        var shadeLeft = Math.max(left + 1, ribbonX(rect, view, activeFragment.start));
+        var shadeRight = Math.min(left + width - 1, ribbonX(rect, view, activeFragment.end));
+        if (shadeRight > shadeLeft) {
+            px(shadeLeft, top + 1, shadeRight - shadeLeft, height - 2, FRAGMENT_SHADE);
+        }
+        flush();
+    }
+    var marker = steps[at] ? ribbonX(rect, view, steps[at].at) : left;
+    var gridUnits = ribbonGridUnits(view);
+    var gridStart = Math.max(0, Math.ceil(view.origin / gridUnits) * gridUnits);
+    var gridEnd = activeFragment ? tuneEnd() : Infinity;
+    for (var tickAt = gridStart; tickAt <= gridEnd; tickAt += gridUnits) {
+        var lineX = ribbonX(rect, view, tickAt);
+        if (lineX >= left + width - 1) {
+            break;
+        }
+        if (lineX > left) {
+            var barLine = tickAt % (4 * beatUnits) === 0;
+            var tickHeight = barLine ? height - 2 : (tickAt % beatUnits === 0 ? height - 6 : 4);
+            px(lineX, top + height - 1 - tickHeight, 1, tickHeight, barLine ? SLATE : STEEL);
+        }
+    }
+    if (marker > left + 1 && marker < left + width) {
+        px(marker - 1, top + 1, 1, height - 2, SLATE);
+    }
     for (i = 0; i < steps.length; i++) {
-        var x = left + lead + Math.round((steps[i].at - start) * unitPx);
-        var w = Math.max(2, Math.round(steps[i].sound * unitPx) - 1);
+        var x = ribbonX(rect, view, steps[i].at);
+        var w = Math.max(2, Math.round(steps[i].sound * view.unitPx) - 1);
         if (x + w <= left + 1) {
             continue;
         }
@@ -8943,10 +9677,24 @@ function drawRibbon(left, top, width, height, at, lead) {
         }
         var from = Math.max(x, left + 1);
         var to = Math.min(x + w, left + width - 1);
-        var y = top + 1 + Math.round((high - steps[i].show[0]) * room / Math.max(high - low, 5));
-        var colour = i < at ? GREEN : (i > at ? SKY : (tunePlay ? CYAN : (clock % 8 < 4 ? YELLOW : ORANGE)));
+        var y = top + 2 + Math.round((high - steps[i].show[0]) * room / Math.max(high - low, 5));
+        var colour = !steps[at] || i > at ? SKY : (i < at ? GREEN : (tunePlay ? CYAN : (clock % 8 < 4 ? YELLOW : ORANGE)));
         px(from, y, to - from, tall, colour);
     }
+    if (activeFragment) {
+        flush();
+        var handles = fragmentHandles(rect, view);
+        var arm = Math.min(5, handles[1] - handles[0] + 1);
+        drawFragmentBracket(handles[0], top, height, arm, false);
+        drawFragmentBracket(handles[1], top, height, arm, true);
+    }
+}
+
+function drawFragmentBracket(x, top, height, arm, end) {
+    var left = end ? x - arm + 1 : x;
+    px(x, top + 2, 1, height - 4, ORANGE);
+    px(left, top + 2, arm, 2, ORANGE);
+    px(left, top + height - 4, arm, 2, ORANGE);
 }
 
 // Where the mark of a key goes: a small bar under the black keys for a white
@@ -8993,12 +9741,23 @@ function markKeys(states) {
 }
 
 // Big text that shrinks until it fits the width.
-function headline(s, x, y, maxWidth, colour) {
+function headline(s, x, y, maxWidth, colour, literal) {
     var scale = 3;
-    while (scale > 1 && layout(s).w * scale > maxWidth) {
+    while (scale > 1 && layout(s, literal).w * scale > maxWidth) {
         scale--;
     }
-    return label(s, x, y + (3 - scale) * 3, scale, colour, LEFT);
+    return label(s, x, y + (3 - scale) * 3, scale, colour, LEFT, literal);
+}
+
+function fitImportedTitle(title, width) {
+    if (layout(title, true).w <= width) {
+        return title;
+    }
+    var length = title.length;
+    while (length > 1 && layout(title.substring(0, length) + "...", true).w > width) {
+        length--;
+    }
+    return title.substring(0, length) + "...";
 }
 
 // Above the keys in free play: what is being played, what the melody can
@@ -9751,7 +10510,9 @@ function drawTarget() {
         return;
     }
     if (phase === "intro") {
-        headline(current.title, KX, 5, TEXT_RIGHT - KX, WHITE);
+        var widthLimit = TEXT_RIGHT - KX;
+        var title = current.imported ? fitImportedTitle(current.title, widthLimit) : current.title;
+        headline(title, KX, 5, widthLimit, WHITE, current.imported);
         var status = progress.done[current.id] > 0 ? "ПРОЙДЕН. ЛУЧШИЙ СЧЁТ: " + progress.done[current.id] : "НАЖМИ СТАРТ ИЛИ ЛЮБУЮ КЛАВИШУ";
         if (current.gen) {
             var runs = (progress.done[current.id] > 0 ? 1 : 0) + (progress.reps[current.id] || 0);
@@ -9763,18 +10524,29 @@ function drawTarget() {
         if (clock - soundlessAt < 60) {
             status = "НЕТ ЗВУКА: ТУТ БАРАБАНЫ";
         }
+        if (emptyFragment()) {
+            status = "ВЫБЕРИ НОТЫ ДЛЯ СТАРТА";
+        }
         label(status, KX, 33, 1, clock % 12 < 8 ? YELLOW : ORANGE, LEFT);
         if (current.kind === "melody" && steps.length > 0) {
-            drawRibbon(KX + 250, 31, TEXT_RIGHT - KX - 250, 14, tunePlay ? tunePlay.shown : 0, 8);
+            drawRibbon(INTRO_RIBBON);
         }
         return;
     }
     if (phase === "done") {
+        if (partialFragment()) {
+            label("ФРАГМЕНТ ПРОЙДЕН!", KX, 5, 2, LIME, LEFT);
+            drawRibbon(INTRO_RIBBON);
+            return;
+        }
         label("УРОК ПРОЙДЕН!", KX, 5, 2, clock % 8 < 4 ? LIME : YELLOW, LEFT);
         label("+" + reward.gain + " ОЧКОВ", TEXT_RIGHT, 5, 2, YELLOW, RIGHT);
         label(reward.lines.join("   "), KX, 24, 1, SILVER, LEFT);
         label(reward.gain === 0 && reward.best > 0 ? "ЛУЧШИЙ СЧЁТ " + reward.best + " НЕ ПОБИТ"
               : (reward.opened.length > 0 ? "ОТКРЫТО: " + reward.opened[0] : ""), KX, 35, 1, CYAN, LEFT);
+        if (activeFragment) {
+            drawRibbon(INTRO_RIBBON);
+        }
         return;
     }
     if (current.kind === "free") {
@@ -9783,7 +10555,7 @@ function drawTarget() {
     }
     var s = steps[step];
     if (s.tune) {
-        drawRibbon(KX + 92, 5, TEXT_RIGHT - KX - 238, 22, tunePlay ? tunePlay.shown : step, 24);
+        drawRibbon(PRACTICE_RIBBON);
     }
     width = headline(s.label, KX, 5, s.sub ? 170 : TEXT_RIGHT - KX - 120, achieved ? LIME : (wrong ? RED : WHITE));
     if (s.sub) {
@@ -9811,7 +10583,7 @@ function drawTarget() {
         label("РОВНОСТЬ " + even + "%  ТЕМП " + tempoPlayed(), TEXT_RIGHT, 17, 1, even >= 85 ? LIME : SLATE, RIGHT);
     }
     var upcoming = [];
-    for (var i = step + 1; i < steps.length && upcoming.length < 4; i++) {
+    for (var i = step + 1; i < lessonEnd() && upcoming.length < 4; i++) {
         if (!steps[i].drums && steps[i].label.length < 8) {
             upcoming.push(steps[i].label);
         }
@@ -9825,6 +10597,9 @@ function drawTarget() {
 function drawHint() {
     var y = KY + KEY_H + 8;
     var width = TEXT_RIGHT - KX;
+    if (emptyFragment()) {
+        return;
+    }
     if (inJam()) {
         drawJamHint();
         return;
@@ -9858,6 +10633,37 @@ function buttonBody(rect, bright) {
 
 function buttonCaption(rect, text, enabled) {
     label(text, rect[0] + rect[2] / 2, rect[1] + Math.floor((rect[3] - 9) / 2), 1, enabled ? WHITE : SLATE, CENTER);
+}
+
+function drawLoopCheckbox() {
+    var rect = BUTTONS.loopFragment;
+    var x = rect[0] + 3, y = rect[1] + 3;
+    var colour = fragmentLoop ? YELLOW : SLATE;
+    px(x, y, 8, 1, colour);
+    px(x, y + 7, 8, 1, colour);
+    px(x, y + 1, 1, 6, colour);
+    px(x + 7, y + 1, 1, 6, colour);
+    px(x + 1, y + 1, 6, 6, NIGHT);
+    if (fragmentLoop) {
+        px(x + 2, y + 4, 1, 2, YELLOW);
+        px(x + 3, y + 5, 1, 1, YELLOW);
+        px(x + 4, y + 4, 1, 1, YELLOW);
+        px(x + 5, y + 2, 1, 2, YELLOW);
+    }
+    label("ЦИКЛ", rect[0] + 14, rect[1] + 4, 1, fragmentLoop ? YELLOW : WHITE, LEFT);
+}
+
+function drawCompositionsButton() {
+    var rect = BUTTONS.compositions;
+    var songs = inCompositions();
+    buttonBody(rect, songs);
+    var text = layout(songs ? "НАЗАД" : "КОМПОЗИЦИИ");
+    var left = rect[0] + Math.floor((rect[2] - 7) / 2);
+    var top = rect[1] + Math.floor((rect[3] - text.w) / 2);
+    for (var i = 0; i < text.rects.length; i += 4) {
+        px(left + 7 - text.rects[i + 1] - text.rects[i + 3], top + text.rects[i],
+           text.rects[i + 3], text.rects[i + 2], WHITE);
+    }
 }
 
 // The choice of the language: the one on the screen is bright.
@@ -9930,45 +10736,73 @@ function drawJamPanel() {
 }
 
 function drawPanel() {
+    drawCompositionsButton();
     if (inJam()) {
         drawJamPanel();
         return;
     }
+    var songs = inCompositions();
     var group = GROUPS[current.group];
+    var entries = songs ? COMPOSITIONS : group.lessons;
     var action = mainAction();
+    var fragment = !!activeFragment;
+    var fragmentAudible = fragment && firstFragmentSound() < activeFragment.to;
+    var fragmentPlaying = fragment && tunePlay && tunePlay.scope === "fragment";
     var canRestart = phase === "run" && current.kind !== "free" || phase === "done";
-    buttonBody(BUTTONS.groupPrev, false);
-    buttonBody(BUTTONS.groupNext, false);
+    if (!songs) {
+        buttonBody(BUTTONS.groupPrev, false);
+        buttonBody(BUTTONS.groupNext, false);
+        buttonBody(BUTTONS.free, false);
+    } else if (fragment) {
+        buttonBody(BUTTONS.free, fragmentPlaying);
+        buttonBody(BUTTONS.loopFragment, fragmentLoop);
+    }
+    if (songs) {
+        buttonBody(BUTTONS.importMidi, false);
+    }
     buttonBody(BUTTONS.prev, false);
     buttonBody(BUTTONS.next, false);
-    buttonBody(BUTTONS.main, action !== "" && action !== "ПОСЛУШАТЬ" && clock % 12 < 8);
+    buttonBody(BUTTONS.main, action === "СТОП"
+        || (action !== "" && action !== "ПОСЛУШАТЬ" && action !== "ЦЕЛИКОМ" && clock % 12 < 8));
     buttonBody(BUTTONS.restart, false);
-    buttonBody(BUTTONS.free, false);
     flush();
-    buttonCaption(BUTTONS.free, "СВОБОДНО", true);
-    buttonCaption(BUTTONS.groupPrev, "<", current.group > 0);
-    buttonCaption(BUTTONS.groupNext, ">", current.group < GROUPS.length - 1);
+    if (!songs) {
+        buttonCaption(BUTTONS.free, "СВОБОДНО", true);
+        buttonCaption(BUTTONS.groupPrev, "<", current.group > 0);
+        buttonCaption(BUTTONS.groupNext, ">", current.group < GROUPS.length - 1);
+    } else if (fragment) {
+        buttonCaption(BUTTONS.free, fragmentPlaying ? "СТОП" : "ФРАГМЕНТ", fragmentAudible);
+        drawLoopCheckbox();
+    }
+    if (songs) {
+        buttonCaption(BUTTONS.importMidi, "ЗАГРУЗИТЬ MIDI", true);
+    }
     buttonCaption(BUTTONS.prev, "<", current.index > 0);
-    buttonCaption(BUTTONS.next, ">", current.index < group.lessons.length - 1);
+    buttonCaption(BUTTONS.next, ">", current.index < entries.length - 1);
     buttonCaption(BUTTONS.main, action === "" ? "-" : action, action !== "");
     if (canListen()) {
-        buttonCaption(BUTTONS.restart, tunePlay ? "СТОП" : "СЛУШАТЬ", true);
+        var fullPlaying = tunePlay && (!fragment || tunePlay.scope === "full");
+        buttonCaption(BUTTONS.restart, fullPlaying ? "СТОП" : (fragment ? "ЦЕЛИКОМ" : "СЛУШАТЬ"), true);
     } else {
         buttonCaption(BUTTONS.restart, "ЗАНОВО", canRestart);
     }
 
-    label("СТУПЕНЬ " + (current.group + 1) + "/" + GROUPS.length, PX + PW / 2, 4, 1, SLATE, CENTER);
-    label(group.title, PX + PW / 2, 13, 1, groupOpen(current.group) ? YELLOW : RED, CENTER);
-    label("УРОК " + (current.index + 1) + "/" + group.lessons.length, PX + PW / 2, 36, 1, SLATE, CENTER);
-    var lines = wrap(current.title, PW);
+    if (songs) {
+        label("КОМПОЗИЦИИ", PX + PW / 2, 8, 1, YELLOW, CENTER);
+    } else {
+        label("СТУПЕНЬ " + (current.group + 1) + "/" + GROUPS.length, PX + PW / 2, 4, 1, SLATE, CENTER);
+        label(group.title, PX + PW / 2, 13, 1, groupOpen(current.group) ? YELLOW : RED, CENTER);
+    }
+    label((songs ? "" : "УРОК ") + (current.index + 1) + "/" + entries.length, PX + PW / 2, 38, 1, SLATE, CENTER);
+    var lines = current.imported ? [fitImportedTitle(current.title, PW)] : wrap(current.title, PW);
     for (var n = 0; n < lines.length && n < 2; n++) {
-        label(lines[n], PX, 51 + n * 10, 1, phase === "locked" ? SLATE : WHITE, LEFT);
+        label(lines[n], PX, 51 + n * 10, 1, phase === "locked" ? SLATE : WHITE, LEFT, current.imported);
     }
 
     // One block per step: done, current, still ahead.
-    if (steps.length > 0 && phase !== "locked") {
-        var total = steps.length;
-        var done = phase === "done" ? total : (phase === "intro" ? 0 : step);
+    if (lessonEnd() > lessonFirst() && phase !== "locked") {
+        var total = lessonEnd() - lessonFirst();
+        var done = phase === "done" ? total : (phase === "intro" ? 0 : step - lessonFirst());
         var blockW = Math.max(3, Math.min(12, Math.floor(PW / total)));
         if (total * 3 > PW) {
             // more steps than blocks have room for (a long tune): one bar
@@ -9987,22 +10821,26 @@ function drawPanel() {
         }
     }
     if (phase === "run" && current.kind !== "free") {
-        label("ШАГ " + (step + 1) + "/" + steps.length + "  ОШИБОК: " + mistakes, PX, 105, 1, SLATE, LEFT);
-    } else if (phase === "intro") {
+        label("ШАГ " + (step - lessonFirst() + 1) + "/" + (lessonEnd() - lessonFirst()) + "  ОШИБОК: " + mistakes, PX, 105, 1, SLATE, LEFT);
+    } else if (phase === "intro" && !partialFragment()) {
         var prize = current.pts || Math.max(50, steps.length * 10);
         label("НАГРАДА: ДО " + Math.round(prize * (current.rhythm ? 1.8 : 1.5)) + " ОЧКОВ", PX, 105, 1, YELLOW, LEFT);
     }
 
     // The whole path as one line: what is behind, and where this lesson stands.
-    label("ПУТЬ: " + pathDone + " ИЗ " + pathTotal + " УРОКОВ", PX, 118, 1, SLATE, LEFT);
-    var passed = Math.round(PW * pathDone / pathTotal);
-    if (passed > 0) {
-        px(PX, 128, passed, 3, LIME);
+    if (!songs) {
+        label("ПУТЬ: " + pathDone + " ИЗ " + pathTotal + " УРОКОВ", PX, 118, 1, SLATE, LEFT);
+        var passed = Math.round(PW * pathDone / pathTotal);
+        if (passed > 0) {
+            px(PX, 128, passed, 3, LIME);
+        }
+        if (passed < PW) {
+            px(PX + passed, 128, PW - passed, 3, STEEL);
+        }
+        px(PX + Math.round((PW - 3) * current.place / Math.max(1, LESSONS.length - 1)), 131, 3, 2, YELLOW);
+    } else if (midiImportMessage) {
+        paragraph(midiImportMessage, PX, 117, PW, YELLOW, 2);
     }
-    if (passed < PW) {
-        px(PX + passed, 128, PW - passed, 3, STEEL);
-    }
-    px(PX + Math.round((PW - 3) * current.place / Math.max(1, LESSONS.length - 1)), 131, 3, 2, YELLOW);
 
     legend(ORANGE, "МАЖОР", PX, 137);
     legend(GREEN, "МИНОР", PX + 58, 137);
@@ -13653,19 +14491,22 @@ function stageProps(colours, horizon) {
     if (mood === 2) {
         for (i = 0; i < 12; i++) {
             var height = 6 + ((i * 37 + Math.floor(clock / 2) * 53) % 23);
-            px(SX + 2 + i * 12, GROUND - height, 8, height - 2, TEAL);
-            px(SX + 2 + i * 12, GROUND - height - 2, 8, 2, CYAN);
+            x = SX + 2 + Math.floor(i * (SW - 4) / 12);
+            px(x, GROUND - height, 8, height - 2, TEAL);
+            px(x, GROUND - height - 2, 8, 2, CYAN);
         }
     }
     if (mood >= 0 && mood < 3) {
         for (i = 0; i < STARS.length; i++) {
+            x = SX + Math.floor(STARS[i][0] * SW / 146);
+            var y = SY + STARS[i][1];
             var phase2 = (clock * (mood >= 1 ? 3 : 1) + i * 7) % 30;
             if (phase2 < 3) {
-                px(SX + STARS[i][0] - 1, SY + STARS[i][1], 3, 1, CYAN);
-                px(SX + STARS[i][0], SY + STARS[i][1] - 1, 1, 1, CYAN);
-                px(SX + STARS[i][0], SY + STARS[i][1] + 1, 1, 1, CYAN);
+                px(x - 1, y, 3, 1, CYAN);
+                px(x, y - 1, 1, 1, CYAN);
+                px(x, y + 1, 1, 1, CYAN);
             } else if (phase2 < 22) {
-                px(SX + STARS[i][0], SY + STARS[i][1], 1, 1, WHITE);
+                px(x, y, 1, 1, WHITE);
             }
         }
         px(SX + SW - 24, SY + 10, 10, 10, YELLOW);

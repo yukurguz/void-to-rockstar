@@ -42,13 +42,57 @@ The lessons on synths and effects name the encoders by number (K1–K8). The num
 
 In the lessons on synths the instrument on the track is replaced. Save your own sound first with the floppy disk icon in the instrument's title bar.
 
-All the lessons stand in one row of 42 levels. The NEXT button leads from lesson to lesson and from level to level; the upper arrows page through the levels. The PATH line on the panel shows how many of the 1087 lessons are done, and the yellow mark under it shows where the open lesson is. Levels open by points: if you do not have enough for the next one, the trainer says how many are left to earn. In the genre levels, in "Drills", "Melodies", "Your melody" and in the level "As the masters do" the lessons can be taken in any order; in the others they come one after another.
+The course has 1087 lessons across 42 levels. NEXT advances to the next lesson, and the upper arrows switch levels. The PATH line counts completed lessons, and the yellow mark shows your current lesson. Points unlock levels. If you need more points, the trainer shows how many to earn. You can take lessons in any order in the genre levels, "Drills", "Melodies", "Your melody" and "As the masters do".
 
 The lessons on the sequencer and on composition and those of the level "As the masters do" look at the clip that is open in the note editor and, if none is open, at the clips of the track the trainer is on.
 
 In the "Melodies" level a tune is played one note at a time: the blue key is the one to press now, the bar on a key marks the one after it, and the ribbon above the keys shows how long the notes are. The keys need not be let go between the notes. The LISTEN button on the title card of a lesson plays the whole tune; inside the lesson it plays two bars from where you stand. Pressing a key stops the playback.
 
 The "Your melody" level teaches from a clip of your own. Drag a MIDI file or a clip with the tune onto the track the trainer is on, click the clip and open the lesson "From clip: part 1". The trainer takes the upper voice of the clip and cuts it into parts of four bars (a long clip gets longer parts, so that eight lessons cover all of it); the last lesson plays the whole clip, 200 notes at the most. A clip that holds one melody and no accompaniment works best.
+
+### Choosing a composition
+
+Press the vertical **Song study** button to the right of the animation. All 13 song cards are available from the start. Use the arrows beside the song number to choose a piece. The vertical **Back** button returns you to your previous mode.
+
+Press **Load MIDI** and choose a `.mid` or `.midi` file to add your own tune. The trainer chooses a melodic track and opens its card. Imported cards stay in your local catalogue after a restart.
+
+Drag the orange brackets on the note ribbon to set excerpt boundaries on the grid, including in empty bars. Zoom in with the wheel to reveal finer beat subdivisions. Drag the ribbon between the brackets to scroll. **Start** takes you through the selected notes. **Excerpt** and **Full** begin at the first sounding note of the selection or the entire tune. They keep any rests after the first note.
+
+Check **Loop** to return to the first note after you play the last note of the excerpt. With **Loop** checked, **Excerpt** repeats at the interval set by the brackets. **Stop** stops the audio and leaves **Loop** checked for practice.
+
+The Tetris card includes the folk tune *Korobeiniki*. The other cards read from your local song library. If the library is already set up, open the card and start playing.
+
+**Building your library.** Create a `.personal-midi` folder in the source project. Put your `.mid` or `.midi` files there using the names in the table below. From the project root, run the following PowerShell commands. Replace the example output folder with the folder containing your installed `SMK Trainer.amxd`.
+
+```powershell
+py trainer/import_compositions.py .personal-midi --list
+py trainer/import_compositions.py .personal-midi --output "D:/SMK Trainer/smk_compositions.json"
+```
+
+The first command lists the tracks, MIDI channels and the part chosen for each melody. To use a different part, add an option such as `--select omen=3:2` to the second command for track 3, channel 2. Numbers start at 1 and include the conductor track if present. Each build replaces the JSON with a library of all recognised files in the input folder. Your MIDI files and library stay on your computer.
+
+To keep the JSON elsewhere, create `smk_compositions_path.txt` beside the device and put the full path to the JSON on the first line, without quotes. Leave Song study and open it again to load the library.
+
+| Song card | Your MIDI filename |
+|---|---|
+| Mario: Ground Theme | `mario.mid` |
+| DOOM: At Doom's Gate | `doom.mid` |
+| Duke Nukem 3D: Grabbag | `duke-nukem.mid` |
+| The Prodigy: Firestarter | `firestarter.mid` |
+| The Prodigy: Omen | `omen.mid` |
+| Space: Magic Fly | `magic-fly.mid` |
+| Space: Just Blue | `just-blue.mid` |
+| JMJ: Pop Corn | `pop-corn.mid` |
+| JMJ: Magnetic Fields Pt. 2 | `magnetic-fields.mid` |
+| Space: Symphony | `symphony.mid` |
+| Vangelis: Pulstar | `pulstar.mid` |
+| Artemyev: Space Melody | `space-melody.mid` |
+
+**Playing from a Live clip.** If the chosen song is missing from your library, drag the MIDI onto a track in Live. Choose the clip with the melody and give it the piece title (`Magic Fly`) or the full card title (`Space: Magic Fly`). Select that clip and press **Start** on its card. The trainer takes the upper voice of the selected clip.
+
+The clip name `Magnetic Fields Part 2` also matches the second Jarre lesson. *Pop Corn* is Jarre’s version of Gershon Kingsley’s piece. *Space Melody* uses Artemyev’s theme from the film *Siberiade*.
+
+### Free play
 
 The FREE PLAY button opens free play; the LESSONS button returns to the lesson you were on. In free play the upper arrows change the style and the lower ones the mood (there are 18 of them, from major and minor to cosmic, weightless and futuristic); a click on a note in the outer ring of the circle sets the tonic; the SCALE button plays the scale of the mood, and CHORD plays the main chord. Under the keys there are two columns. On the left are marks for what the project already has, and under them one tip: the trainer picks it itself from what you are doing (playing outside the mode, the rhythm stumbling, no left hand, a move to the bass track, listening to a loop). Point the cursor at the tip and it freezes (corner marks appear around it) until the cursor leaves: this lets you read it to the end. Click the tip to get another one. On the right is the coach's task: its keys are lit orange, and the cells at the bottom show how much is done; a click on the task explains what it is for. The trainer tells which part a track plays by its device (a Drum Rack means drums), by its name (bass, pad, lead, "бас", "аккорды", "мелодия" and so on) or by the notes of its first clip: low notes mean bass, three notes at once mean chords. If it gets this wrong, rename the track.
 

@@ -347,7 +347,7 @@ const LIVE_SOLUTIONS = {
 // unseen = the device is on a track that is not the selected one: it is
 // loaded but never painted.
 function createTrainer(withLive, shared, unseen) {
-    const t = { sent: [], rectangles: 0, live: freshLive(), devices: freshDevices(), tasks: [], time: 1000000 };
+    const t = { sent: [], midiDialog: [], rectangles: 0, live: freshLive(), devices: freshDevices(), tasks: [], time: 1000000 };
     const mgraphics = new Proxy({}, {
         get(target, name) {
             if (name === "rectangle") {
@@ -357,7 +357,10 @@ function createTrainer(withLive, shared, unseen) {
                     }
                     // off the device, or over the frame of the stage on the right
                     const b = t.bounds || { w: 1e9, h: 1e9, sx: 1e9, sw: 0 };
-                    if (x < 0 || y < 0 || x + w > b.w || y + h > b.h || (x >= b.sx - 1 && (x + w > b.sx + b.sw + 1 || y < 4 || y + h > 165))) {
+                    const rail = b.compositions;
+                    const overRail = rail && x >= rail[0] - 1 && x + w <= rail[0] + rail[2] + 1;
+                    const outsideStage = x >= b.sx - 1 && (x + w > b.sx + b.sw + 1 || y < 4 || y + h > 165);
+                    if (x < 0 || y < 0 || x + w > b.w || y + h > b.h || (outsideStage && !overRail)) {
                         t.astray = t.astray || [x, y, w, h].join(",");
                     }
                     t.rectangles++;
@@ -379,9 +382,38 @@ function createTrainer(withLive, shared, unseen) {
     }
     function File(name, access) {
         this.isopen = access !== "read" || name in files;
-        this.eof = 0;
-        this.readstring = () => files[name];
-        this.writestring = (text) => { files[name] = text; };
+        this.position = 0;
+        Object.defineProperty(this, "eof", {
+            get: () => (files[name] || "").length,
+            set: (length) => {
+                files[name] = (files[name] || "").slice(0, length);
+                this.position = Math.min(this.position, length);
+            },
+        });
+        this.readstring = (length) => {
+            const text = (files[name] || "").slice(this.position, this.position + length);
+            this.position += text.length;
+            return text;
+        };
+        this.readbytes = (length) => {
+            const part = (files[name] || []).slice(this.position, this.position + length);
+            this.position += part.length;
+            const bytes = vm.runInContext("[]", sandbox);
+            for (let i = 0; i < part.length; i++) {
+                bytes.push(typeof part === "string" ? part.charCodeAt(i) : part[i]);
+            }
+            return bytes;
+        };
+        this.readline = (length) => {
+            const lineEnd = (files[name] || "").indexOf("\n", this.position);
+            const limit = lineEnd < 0 ? length : Math.min(length, lineEnd - this.position + 1);
+            return this.readstring(limit).replace(/\r?\n$/, "");
+        };
+        this.writestring = (text) => {
+            const old = files[name] || "";
+            files[name] = old.slice(0, this.position) + text + old.slice(this.position + text.length);
+            this.position += text.length;
+        };
         this.close = noop;
     }
     // Devices, their chains and their knobs live in t.devices; everything else
@@ -425,9 +457,12 @@ function createTrainer(withLive, shared, unseen) {
         };
         // what a list parameter shows; unknown until the player picks an entry
         // and the notes of a clip, which Ableton hands over as a text
-        this.call = (name) => {
+        this.call = (name, fromPitch, pitchSpan, fromTime, timeSpan) => {
             if (name === "get_notes_extended") {
-                return JSON.stringify({ notes: object().notes });
+                const notes = object().notes;
+                return JSON.stringify({ notes: notes && notes.filter((note) =>
+                    note.pitch >= fromPitch && note.pitch < fromPitch + pitchSpan
+                    && note.start_time >= fromTime && note.start_time < fromTime + timeSpan) });
             }
             return name === "str_for_value" ? (object().text || "") : undefined;
         };
@@ -436,7 +471,12 @@ function createTrainer(withLive, shared, unseen) {
     }
     const sandbox = {
         mgraphics, Task, File,
-        patcher: { filepath: SAVE_DIR + "SMK Trainer.amxd" },
+        patcher: {
+            filepath: SAVE_DIR + "SMK Trainer.amxd",
+            getnamed: (name) => name === "smk_midi_chooser"
+                ? { message: (...args) => t.midiDialog.push(args) }
+                : null,
+        },
         outlet: (...args) => t.sent.push(args),
         post: noop,
     };
@@ -449,7 +489,7 @@ function createTrainer(withLive, shared, unseen) {
         };
     }
     vm.createContext(sandbox);
-    for (const file of ["sprites_data.js", "smk_trainer.js", "lang_en.js", "lang_en_rules.js"]) {
+    for (const file of ["sprites_data.js", "midi_import.js", "smk_trainer.js", "lang_en.js", "lang_en_rules.js"]) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, file), "utf8"), sandbox, { filename: file });
     }
     // SMK_LANG=en plays everything with the English screen and collects the
@@ -465,7 +505,7 @@ function createTrainer(withLive, shared, unseen) {
     t.box = sandbox;
     t.run = (code) => vm.runInContext(code, sandbox);
     // the edges nothing may be drawn beyond: the device, and the frame of the stage
-    t.bounds = { w: t.run("W"), h: t.run("H"), sx: t.run("SX"), sw: t.run("SW") };
+    t.bounds = { w: t.run("W"), h: t.run("H"), sx: t.run("SX"), sw: t.run("SW"), compositions: t.run("BUTTONS.compositions") };
     t.press = (pitches) => { pitches.forEach((p) => sandbox.note(p, 100)); sandbox.paint(); };
     t.release = (pitches) => { pitches.forEach((p) => sandbox.note(p, 0)); sandbox.paint(); };
     t.releaseAll = () => t.release(t.run("held.slice()"));
@@ -897,8 +937,10 @@ Object.assign(files, diskBeforeClicks);
 
 // Courses: forty lessons of one kind each, always the same lessons.
 const courses = run("GROUPS.filter(function (g) { return g.course; }).map(function (g) { return { id: g.id, size: g.lessons.length, data: JSON.stringify(g.lessons.map(function (l) { return [l.title, l.data]; })) }; })");
-// The parts of the picture stand side by side and fill the device exactly.
-check(run("W === SX + SW + 6 && PX === TEXT_RIGHT + 12 && SX === PX + PW + 8"), "the wheel, the keys, the panel and the stage do not add up to the width of the device");
+// The panel, stage and compositions rail keep their gaps at the old device width.
+check(run("W === 986 && PX === TEXT_RIGHT + 12 && SX === PX + PW + 8"), "the wheel, keys and panel do not fit the original device width");
+check(run("(function () { var rail = BUTTONS.compositions; return rail[0] === SX + SW + 6 && rail[0] + rail[2] + 5 === W && rail[1] === SY && rail[3] === SH; }())"),
+    "the compositions rail does not fit beside the stage or align with its height");
 check(run("TEXT_RIGHT - KX") >= 460, "the strip of text under the keys should be 460 wide or more, got " + run("TEXT_RIGHT - KX"));
 check(courses.length >= 22, "expected a course for every kind of lesson, found " + courses.length);
 const twin = createTrainer(true);
@@ -940,7 +982,7 @@ for (let i = 0; i < row.length + 3; i++) {
 check(visited.size === row.length && walker.run("current.group") === row.length - 1, "the stage arrow visited " + visited.size + " stages of " + row.length);
 // ...and NEXT leads from the last lesson of a stage into the stage after it,
 // whether that one is a course or not.
-for (const [from, to] of [["novice", "c-notes"], ["c-notes", "drill"], ["drill", "melody"], ["melody", "ownmelody"], ["studio", "c-seq"], ["c-seq", "c-inv"]]) {
+for (const [from, to] of [["novice", "c-notes"], ["c-notes", "drill"], ["drill", "melody"], ["melody", "ownmelody"], ["ownmelody", "c-black"], ["studio", "c-seq"], ["c-seq", "c-inv"]]) {
     walker.run("selectLesson(GROUPS.filter(function (g) { return g.id === '" + from + "'; })[0].lessons.slice(-1)[0])");
     check(walker.run("nextLesson().id") === to + "/0", "after " + from + " the path should go on to " + to + ", got " + walker.run("nextLesson() && nextLesson().id"));
 }
@@ -2047,7 +2089,7 @@ check(free.run("particles.length") === 0, "particles never expire");
 const singer = createTrainer(true);
 singer.run("progress.done = { 'start/0': 9000 }; recount();");
 function openTune(t, id, start) {
-    t.run("selectLesson(LESSONS.filter(function (l) { return l.id === '" + id + "'; })[0])");
+    t.run("selectLesson(LESSONS.concat(COMPOSITIONS).filter(function (l) { return l.id === '" + id + "'; })[0])");
     t.box.paint();
     if (start) {
         t.click("main");
@@ -2183,6 +2225,11 @@ singer.click("main");
 check(singer.sent.length === 1 && singer.sent[0][1] === phrase[2].pitch, "listening inside the lesson did not begin at the current note");
 singer.box.stopPreview();
 check(singer.tasks.length === 0, "stopping left a note of the tune scheduled");
+openTune(singer, "melody/2", true);
+singer.click("main");
+check(singer.run("tunePlay.to === tuneStop(step) && tunePlay.to < steps.length"),
+    "listening inside a regular melody lesson should still preview just two bars");
+singer.box.stopPreview();
 
 // ---- which copy sounds what the trainer plays
 
@@ -2204,8 +2251,9 @@ function tickAll(copies, n) {
     }
 }
 // Lets every scheduled task of every copy do its work, in the order of time.
-// Returns the moments at which notes began, by the common clock.
-function playOut(copies) {
+// Returns the moments at which notes began, by the common clock. For a loop
+// the caller specifies how many notes to play before stopping the test clock.
+function playOut(copies, noteLimit = Infinity) {
     const began = [];
     let rounds = 0;
     for (;;) {
@@ -2217,7 +2265,7 @@ function playOut(copies) {
                 }
             }
         }
-        if (!first || rounds++ > 2000) {
+        if (!first || began.length >= noteLimit || rounds++ > 2000) {
             break;
         }
         first.t.tasks.splice(first.t.tasks.indexOf(first.entry), 1);
@@ -2288,6 +2336,46 @@ sameTime(pair);
 check(onDrums.run("!!tunePlay") === false, "the second click did not stop the tune");
 tickAll(pair, 1);
 check(noteOffs(onSynth) === String(phrase[0].pitch) && onSynth.tasks.length === 0 && onDrums.tasks.length === 0, "a tune stopped on the drums copy left its note sounding on the synth: " + noteOffs(onSynth));
+
+// The remote synth must keep looping past the first pass, and stopping on
+// the drums copy must release the synth's currently playing note.
+openTune(onDrums, "compositions/0", false);
+const routedFragment = tuneOf(onDrums).slice(0, onDrums.run("activeFragment.to")).map((s) => s.pitch);
+tickAll(pair, 13);
+listen(pair, onDrums, "loopFragment");
+check(onDrums.run("fragmentLoop && !tunePlay") && noteOns(onDrums) === "" && noteOns(onSynth) === "",
+    "arming the routed loop should not start preview");
+listen(pair, onDrums, "free");
+tickAll(pair, 1);
+playOut(pair, routedFragment.length + 2);
+check(noteOns(onDrums) === "" && noteOns(onSynth) === routedFragment.concat(routedFragment.slice(0, 2)).join(" ")
+    && onDrums.run("previewFar && !!tunePlay.loopMs") && onSynth.run("!!singing"),
+    "a routed fragment loop did not repeat through the synth copy");
+listen(pair, onDrums, "free");
+tickAll(pair, 1);
+check(onDrums.run("fragmentLoop && !tunePlay && !previewFar") && onSynth.run("!singing") && onSynth.tasks.length === 0
+    && onDrums.tasks.length === 0 && noteOffs(onSynth) === String(routedFragment[1]),
+    "stopping the routed preview disarmed the loop or left a stuck note or pending voice");
+
+// Two cancellations can reach the shared bus before the synth's next tick.
+// The newer cancellation must still release the note from the older loop.
+tickAll(pair, 13);
+listen(pair, onDrums, "free");
+tickAll(pair, 1);
+playOut(pair, 1);
+const olderPlan = onSynth.run("singing && singing.id");
+check(olderPlan && noteOns(onSynth) === String(routedFragment[0])
+    && onSynth.run("Object.keys(singing.down).length === 1"), "the older routed loop did not hold its first note");
+onDrums.run("stopPreview(); playFragment(); stopPreview();");
+const lastCancellation = duet.smk_trainer_band.planStop;
+check(lastCancellation > olderPlan && lastCancellation === duet.smk_trainer_band.planSeq
+    && onDrums.run("!tunePlay && !previewFar") && onSynth.run("singing && singing.id") === olderPlan,
+    "the test did not cancel two plans before the receiver's next tick");
+tickAll(pair, 1);
+check(onSynth.run("!singing") && onSynth.tasks.length === 0 && onDrums.tasks.length === 0
+    && noteOns(onSynth) === String(routedFragment[0]) && noteOffs(onSynth) === noteOns(onSynth),
+    "a newer cancellation hid an earlier stopped loop and left its note or timer active");
+
 // the other way round: a pad of a drum lesson, asked for on the synth copy
 onSynth.run("selectLesson(LESSONS.filter(function (l) { return l.id === 'drums/1'; })[0]); phase = 'intro'; startLesson();");
 onSynth.box.paint();
@@ -2418,15 +2506,644 @@ unplugged.run("progress.done = { 'start/0': 9000 }; recount();");
 openTune(unplugged, "ownmelody/0", true);
 check(unplugged.run("phase") === "intro" && unplugged.run("current.hint").indexOf("ABLETON") >= 0, "a clip lesson outside Ableton: " + unplugged.run("current.hint"));
 
+// The dedicated button opens all 13 songs at once, even before the first
+// course lesson is completed. The built-in folk tune needs no MIDI file.
+function standardMidi(format, tracks, endDelays = []) {
+    const chunk = (type, bytes) => {
+        const length = Buffer.alloc(4);
+        length.writeUInt32BE(bytes.length);
+        return Buffer.concat([Buffer.from(type, "ascii"), length, Buffer.from(bytes)]);
+    };
+    const header = Buffer.alloc(6);
+    header.writeUInt16BE(format, 0);
+    header.writeUInt16BE(tracks.length, 2);
+    header.writeUInt16BE(96, 4);
+    return Buffer.concat([chunk("MThd", header),
+        ...tracks.map((track, index) => chunk("MTrk", [...track, ...(endDelays[index] || [0]), 0xFF, 0x2F, 0]))]);
+}
+
+// Synthetic SMF files exercise tempo, running status, a two-byte delta,
+// simultaneous melody/drums and notes starting away from beat 0.
+const smf0 = standardMidi(0, [[
+    0, 0xFF, 0x51, 3, 0x09, 0x27, 0xC0,
+    0, 0x90, 60, 100,
+    48, 60, 0,
+    0x81, 0x10, 64, 100,
+    96, 64, 0,
+]]);
+const smf1 = standardMidi(1, [
+    [0, 0xFF, 0x51, 3, 0x0B, 0x71, 0xB0],
+    [0, 0x99, 36, 120, 48, 0x89, 36, 0, 48, 0x99, 38, 120, 48, 0x89, 38, 0],
+    [48, 0x91, 72, 100, 48, 0x81, 72, 0, 48, 0x91, 76, 100, 96, 0x81, 76, 0],
+], [[0x83, 0], [0], [96]]); // four beats overall, even though the melody ends earlier
+function parseTestMidi(t, bytes) {
+    return t.run("parseMidiFile(" + JSON.stringify(Array.from(bytes)) + ")");
+}
+function rejectedTestMidi(t, bytes) {
+    try {
+        parseTestMidi(t, bytes);
+        return false;
+    } catch (error) {
+        return true;
+    }
+}
+const noteSequence = (score) => score.notes.map((n) => [n.pitch, n.start_time, n.duration].join(":")).join(" ");
+const midi0 = parseTestMidi(trainer, smf0);
+check(midi0.tempo === 100 && midi0.durationBeats === 3 && noteSequence(midi0) === "60:0:0.5 64:2:1",
+    "SMF format 0 did not read tempo/running status/variable-length delta correctly");
+const midi1 = parseTestMidi(trainer, smf1);
+check(midi1.tempo === 80 && midi1.durationBeats === 4 && noteSequence(midi1) === "72:0.5:0.5 76:1.5:1",
+    "SMF format 1 did not read global tempo, melodic notes and the latest end-of-track time");
+check(rejectedTestMidi(trainer, Buffer.from("not midi")) && rejectedTestMidi(trainer, smf1.subarray(0, smf1.length - 2))
+    && rejectedTestMidi(trainer, standardMidi(2, [[0, 0x90, 60, 100, 48, 0x80, 60, 0]]))
+    && rejectedTestMidi(trainer, standardMidi(0, [[0, 0x99, 36, 100, 48, 0x89, 36, 0]])),
+    "the MIDI parser accepted an invalid, truncated, format 2 or percussion-only file");
+
+const expectedSongs = ["tetris", "mario", "doom", "duke-nukem", "firestarter", "omen", "magic-fly", "just-blue",
+    "pop-corn", "magnetic-fields", "symphony", "pulstar", "space-melody"];
+check(run("COMPOSITIONS.map(function (l) { return l.song; }).join()") === expectedSongs.join(),
+    "the compositions catalog omitted or reordered a song");
+check(run("PATH.indexOf('compositions') < 0 && !LESSONS.some(function (l) { return l.id.indexOf('compositions/') === 0; })"),
+    "the compositions catalog should be separate from the course");
+check(run("BUTTONS.compositions[0] >= SX + SW && BUTTONS.compositions[3] > BUTTONS.compositions[2]"),
+    "the compositions control should be a vertical button to the right of the stage");
+openTune(unplugged, "melody/2", false);
+const folkTune = JSON.stringify(tuneOf(unplugged));
+const diskBeforeSongs = Object.assign({}, files);
+wipeDisk();
+const standalone = createTrainer(false);
+standalone.click("compositions");
+check(standalone.run("inCompositions() && current.id === 'compositions/0' && phase === 'intro' && progress.points === 0"),
+    "the compositions button did not open Tetris for a new player");
+standalone.click("main");
+check(standalone.run("phase") === "run" && JSON.stringify(tuneOf(standalone)) === folkTune,
+    "Tetris should play the full built-in Korobeiniki without Ableton");
+const builtinFragmentEnd = standalone.run("activeFragment.to");
+for (let i = 0; i < builtinFragmentEnd; i++) {
+    solveStep(standalone);
+}
+check(standalone.run("phase === 'done' && step < steps.length && !progress.done['compositions/0'] && progress.last === 'start/0' && pathDone === 0"),
+    "the partial default fragment continued into the full tune, scored it, or changed the course position");
+standalone.click("next");
+check(standalone.run("current.id === 'compositions/1' && phase === 'intro' && steps.length === 0"),
+    "a song without a file should remain on its title card");
+standalone.click("compositions");
+check(standalone.run("!inCompositions() && current.id === 'start/0'"), "the compositions button did not return to the course");
+openTune(standalone, "novice/1", false);
+standalone.click("compositions");
+standalone.click("compositions");
+check(standalone.run("!inCompositions() && current.id === 'novice/1' && progress.last === 'novice/1'"),
+    "visiting the catalog overwrote the prior course lesson");
+standalone.click("free");
+check(standalone.run("inJam()"), "free play did not open from the course");
+standalone.click("compositions");
+check(standalone.run("inCompositions() && current.id === 'compositions/1'"), "the catalog did not reopen the last selected song from free play");
+standalone.click("compositions");
+check(standalone.run("inJam() && progress.last === 'novice/1'"), "leaving the catalog did not restore free play");
+
+// Personal files are read on entry. Songs then play at their own MIDI tempo
+// with no Live API and no clip selected. The disk fixture exceeds 60 KB.
+const fileName = SAVE_DIR + "smk_compositions.json";
+const library = {
+    mario: {
+        tempo: 137,
+        notes: [
+            { pitch: 64, start_time: 0, duration: 0.5 },
+            { pitch: 71, start_time: 0.75, duration: 0.25 },
+        ],
+    },
+    doom: {
+        tempo: 99,
+        notes: [{ pitch: 72, start_time: 0.25, duration: 0.5 }],
+    },
+    "duke-nukem": {
+        tempo: 120,
+        notes: [
+            { pitch: 60, start_time: 0, duration: 0.5 },
+            { pitch: 62, start_time: 1, duration: 0.25 },
+            { pitch: 64, start_time: 2.5, duration: 1.5 },
+            { pitch: 67, start_time: 7, duration: 0.5 },
+            { pitch: 69, start_time: 14, duration: 0.75 },
+        ],
+    },
+};
+files[fileName] = JSON.stringify(library).padStart(66000, " ");
+const personal = createTrainer(false);
+personal.click("compositions");
+personal.click("next");
+check(personal.run("current.id === 'compositions/1' && current.tempo === 137 && canListen()")
+    && tuneOf(personal).map((s) => s.pitch).join(" ") === "64 71",
+    "Mario did not load its own notes and tempo directly from the personal library");
+const beforeListen = personal.sent.length;
+personal.click("restart");
+check(personal.run("!!tunePlay") && personal.sent.slice(beforeListen).some((message) => message[1] === 64 && message[2] > 0),
+    "the Listen button did not sound the first note from the personal library");
+personal.click("next");
+check(personal.run("current.id === 'compositions/2' && current.tempo === 99 && !tunePlay")
+    && tuneOf(personal).map((s) => s.pitch).join(" ") === "72",
+    "switching songs did not stop preview or select the second file");
+personal.sent.length = 0;
+personal.click("restart");
+const doomStarted = personal.time;
+check(noteOns(personal) === "72" && personal.run("steps[0].at / current.rhythm === 0.25 && tuneEnd() / current.rhythm === 0.75"),
+    "whole playback did not start immediately or modified the timeline from older JSON");
+const doomBeat = 60000 / 99;
+check(playOut([personal]).length === 0 && Math.abs(personal.time - doomStarted - 0.5 * doomBeat) < 0.01
+    && noteOffs(personal) === "72", "whole playback timed its final note from the start of the original rest");
+personal.click("loopFragment");
+personal.sent.length = 0;
+personal.click("free");
+const doomLoopStarted = personal.time;
+check(noteOns(personal) === "72", "a loop waited through the opening rest before the first note");
+const doomLoopStarts = playOut([personal], 5);
+check(doomLoopStarts.length === 5 && doomLoopStarts.every((time, index) =>
+    Math.abs(time - doomLoopStarted - 0.75 * (index + 1) * doomBeat) < 0.01),
+    "rounding the fractional loop duration accumulated tempo drift");
+personal.click("loopFragment");
+personal.click("next");
+
+onDrums.click("compositions"); // leave and re-enter to read the new personal file
+onDrums.click("compositions");
+openTune(onDrums, "compositions/2", false);
+tickAll(pair, 13);
+listen(pair, onDrums, "loopFragment");
+listen(pair, onDrums, "free");
+const doomRoutedAt = onDrums.time + onDrums.run("PLAN_LEAD");
+tickAll(pair, 1);
+const doomRoutedStarts = playOut(pair, 3);
+check(noteOns(onDrums) === "" && noteOns(onSynth) === "72 72 72" && doomRoutedStarts.length === 3
+    && doomRoutedStarts.every((time, index) => Math.abs(time - doomRoutedAt - 0.75 * index * doomBeat) < 0.01),
+    "the linked synth waited through the opening rest after handoff or changed the loop period");
+listen(pair, onDrums, "loopFragment");
+tickAll(pair, 1);
+
+const ribbonLeft = personal.run("KX");
+const wheel = (x, y, delta) => personal.box.onwheel(x, y, 0, delta);
+check(personal.run("current.id === 'compositions/3' && ribbonZoom === 3"), "the song and its default zoom did not load");
+wheel(15, 5, 1);
+check(personal.run("ribbonZoom") === 3, "scrolling outside the title ribbon changed its zoom");
+for (let i = 0; i < 10; i++) {
+    wheel(ribbonLeft + 260, 36, 1);
+}
+check(personal.run("ribbonZoom") === 7, "the title ribbon did not zoom in or exceeded its upper bound");
+for (let i = 0; i < 10; i++) {
+    wheel(ribbonLeft + 260, 36, -1);
+}
+check(personal.run("ribbonZoom") === 0, "the title ribbon did not zoom out or exceeded its lower bound");
+personal.click("main");
+solveStep(personal);
+const zoomBeforePractice = personal.run("ribbonZoom");
+wheel(ribbonLeft + 100, 12, 1);
+check(personal.run("ribbonZoom") === zoomBeforePractice + 1 && personal.run("step") === 1,
+    "the practice ribbon did not zoom or moved the practice step");
+
+// Full preview starts at the beginning and reaches the final note, even
+// with several bars of rests and a sustained note. Practice stays put.
+check(personal.run("mainAction()") === "ЦЕЛИКОМ", "the full practice preview control was not offered");
+personal.sent.length = 0;
+personal.click("main");
+const previewStarted = personal.time;
+check(noteOns(personal) === "60" && personal.run("tunePlay.scope === 'full' && mainAction() === 'СТОП'"),
+    "the full preview did not start at the first note and switch to Stop");
+const remainingStarts = playOut([personal]).map((at) => at - previewStarted);
+check(remainingStarts.join() === "500,1250,3500,7000", "the full preview changed the timing of the internal rests: " + remainingStarts);
+check(noteOns(personal) === "60 62 64 67 69" && noteOffs(personal) === noteOns(personal),
+    "the composition was cut off or left a note sounding");
+check(personal.run("phase === 'run' && step === 1 && mainAction() === 'ЦЕЛИКОМ'"),
+    "finishing the preview advanced practice or did not restore the full preview control");
+
+// The other control plays the selected fragment, initially the first two bars.
+personal.sent.length = 0;
+personal.click("free");
+const fragmentStarted = personal.time;
+check(noteOns(personal) === "60" && personal.run("tunePlay.scope === 'fragment' && tunePlay.to === tuneStop(0)"),
+    "the default fragment did not start at the selection's first note and stop at the two-bar boundary");
+check(playOut([personal]).map((at) => at - fragmentStarted).join() === "500,1250,3500"
+    && noteOns(personal) === "60 62 64 67" && noteOffs(personal) === noteOns(personal)
+    && personal.time - fragmentStarted === 4000 && personal.run("!tunePlay && step === 1"),
+    "the fragment did not play through the two-bar boundary and preserve the current step");
+
+// The same control stops its own preview; the other switches preview range.
+personal.sent.length = 0;
+personal.click("main");
+personal.click("main");
+check(noteOns(personal) === "60" && noteOffs(personal) === "60" && personal.tasks.length === 0
+    && personal.run("!tunePlay && step === 1 && mainAction() === 'ЦЕЛИКОМ'"),
+    "the full preview Stop did not cancel the remaining notes and preserve the current step");
+personal.sent.length = 0;
+personal.click("main");
+personal.click("free");
+check(noteOns(personal) === "60 60" && noteOffs(personal) === "60" && personal.run("tunePlay.scope === 'fragment' && step === 1"),
+    "using the fragment control during full preview did not switch range and release the first note");
+personal.click("free");
+check(noteOffs(personal) === "60 60" && personal.tasks.length === 0 && personal.run("!tunePlay && step === 1"),
+    "the fragment Stop did not release the current note and cancel the remaining notes");
+
+// Drag the timeline brackets through the Max mouse callbacks. The selected
+// beats can include rests. Whole playback always uses the entire tune.
+const editing = createTrainer(false);
+editing.click("compositions");
+openTune(editing, "compositions/3", false);
+const selectedRange = (t) => t.run("activeFragment && activeFragment.from + ':' + activeFragment.to");
+const fragmentBounds = (t) => t.run("activeFragment.start / current.rhythm + ':' + activeFragment.end / current.rhythm");
+check(selectedRange(editing) === "0:4" && fragmentBounds(editing) === "0:8",
+    "the first two bars should be selected on opening the song");
+const ribbonGeometry = (t) => t.run("(function () {"
+    + " var rect = ribbonArea(), view = ribbonView(rect);"
+    + " return { rect: rect, origin: view.origin, grid: ribbonGridUnits(view) / current.rhythm, handles: fragmentHandles(rect, view),"
+    + " start: ribbonX(rect, view, activeFragment.start), end: ribbonX(rect, view, activeFragment.end) };"
+    + " }())");
+const beatX = (t, beat) => t.run("ribbonX(ribbonArea(), ribbonView(ribbonArea()), current.rhythm * " + beat + ")");
+const ribbonStrokes = (t) => t.run("(function () {"
+    + " var oldPx = px, strokes = [];"
+    + " px = function (x, y, w, h, colour) { strokes.push([x, y, w, h, colour]); };"
+    + " try { drawRibbon(ribbonArea()); } finally { px = oldPx; }"
+    + " return strokes;"
+    + " }())");
+const dragRibbon = (t, from, to, y) => {
+    t.time += 500;
+    t.box.onclick(from, y, 1);
+    t.box.ondrag(to, y, 1);
+    t.box.ondrag(to, y, 0);
+    t.box.paint();
+};
+let geometry = ribbonGeometry(editing);
+const middleY = geometry.rect[1] + Math.floor(geometry.rect[3] / 2);
+const middleX = geometry.rect[0] + Math.floor(geometry.rect[2] / 2);
+for (let i = 0; i < 6; i++) {
+    editing.box.onwheel(middleX, middleY, 0, 1);
+}
+geometry = ribbonGeometry(editing);
+check(geometry.grid === 0.125, "the finest zoom should offer eighth-beat divisions");
+check(geometry.end > geometry.rect[0] + geometry.rect[2]
+    && geometry.handles[1] < geometry.rect[0] + geometry.rect[2],
+    "an off-screen fragment end did not keep a bracket inside the visible ribbon");
+dragRibbon(editing, geometry.handles[1], geometry.handles[1] + 1, middleY);
+check(fragmentBounds(editing) === "0:8" && ribbonGeometry(editing).origin > geometry.origin,
+    "grabbing the clipped end bracket and dragging outward moved the end backward");
+openTune(editing, "compositions/3", false);
+geometry = ribbonGeometry(editing);
+dragRibbon(editing, middleX, middleX - 86, middleY);
+check(ribbonGeometry(editing).origin > geometry.origin && fragmentBounds(editing) === "0:8",
+    "dragging the ribbon background did not reveal later notes or changed the selected fragment");
+geometry = ribbonGeometry(editing);
+check(geometry.start < geometry.rect[0] && geometry.handles[0] > geometry.rect[0],
+    "an off-screen fragment start did not keep a bracket inside the visible ribbon");
+dragRibbon(editing, geometry.handles[0], geometry.handles[0] - 1, middleY);
+check(fragmentBounds(editing) === "0:8" && ribbonGeometry(editing).origin < geometry.origin,
+    "grabbing the clipped start bracket and dragging outward moved the start forward");
+for (let i = 0; i < 8; i++) {
+    editing.box.onwheel(middleX, middleY, 0, -1);
+}
+geometry = ribbonGeometry(editing);
+check(geometry.end < geometry.rect[0] + geometry.rect[2] - 4
+    && Math.abs(geometry.end - geometry.handles[1]) <= 2, "zooming out did not reveal the actual end boundary");
+const gridStrokes = (t) => {
+    const { rect } = ribbonGeometry(t);
+    return ribbonStrokes(t).filter(([x, y, w, h]) =>
+        x > rect[0] && x < rect[0] + rect[2] - 1 && w === 1 && y + h === rect[1] + rect[3] - 1
+    );
+};
+const wideTicks = gridStrokes(editing).map(([x]) => x);
+check(geometry.grid === 4 && wideTicks.includes(beatX(editing, 4)) && !wideTicks.includes(beatX(editing, 2)),
+    "the widest zoom should draw bar lines without beat lines");
+dragRibbon(editing, geometry.handles[1], beatX(editing, 4), middleY);
+check(fragmentBounds(editing) === "0:4", "dragging at the widest zoom did not snap to a bar line");
+for (let i = 0; i < 5; i++) {
+    editing.box.onwheel(geometry.rect[0] + 2, middleY, 0, 1);
+}
+geometry = ribbonGeometry(editing);
+const closeTicks = new Map(gridStrokes(editing).map(([x, , , height]) => [x, height]));
+const beatHeight = (beat) => closeTicks.get(beatX(editing, beat));
+check(geometry.grid === 0.25 && [0.25, 0.5, 0.75].every((beat) => beatHeight(beat) > 0 && beatHeight(beat) < beatHeight(1))
+    && beatHeight(1) < beatHeight(4), "zooming in should paint progressively taller subdivision, beat and bar lines");
+dragRibbon(editing, geometry.handles[1], beatX(editing, 4.5) + 2, middleY);
+geometry = ribbonGeometry(editing);
+dragRibbon(editing, geometry.handles[0], beatX(editing, 0.75) - 2, middleY);
+check(fragmentBounds(editing) === "0.75:4.5" && selectedRange(editing) === "1:3",
+    "the two brackets did not snap to nearby grid lines in rests");
+
+editing.sent.length = 0;
+editing.click("restart");
+playOut([editing]);
+check(noteOns(editing) === "60 62 64 67 69" && noteOffs(editing) === noteOns(editing)
+    && selectedRange(editing) === "1:3", "whole playback obeyed or modified the fragment trim");
+editing.sent.length = 0;
+editing.click("free");
+const trimmedStarted = editing.time;
+check(noteOns(editing) === "62" && editing.run("ribbonView(ribbonArea()).at === 1"),
+    "the selected fragment did not immediately sound and display its first note");
+const trimmedStarts = playOut([editing]).map((at) => at - trimmedStarted);
+check(trimmedStarts.join() === "750" && noteOns(editing) === "62 64" && noteOffs(editing) === noteOns(editing)
+    && editing.time - trimmedStarted === 1750 && fragmentBounds(editing) === "0.75:4.5",
+    "fragment playback changed the internal spacing, closing rest or stored brackets");
+
+editing.sent.length = 0;
+editing.click("loopFragment");
+check(editing.run("fragmentLoop && !tunePlay") && !editing.tasks.length && editing.sent.length === 0,
+    "arming the loop started playback on its own");
+const clickSoon = (t, button) => {
+    const rect = t.run("BUTTONS." + button);
+    t.time += 35;
+    t.box.onclick(rect[0] + 3, rect[1] + 3, 1);
+};
+clickSoon(editing, "free");
+const loopStarted = editing.time;
+check(noteOns(editing) === "62" && editing.run("tunePlay && tunePlay.loopMs === 1875"),
+    "the fragment loop did not start immediately or lost the exact loop duration");
+const loopStarts = playOut([editing], 4).map((at) => at - loopStarted);
+check(loopStarts.join() === "750,1875,2625,3750" && noteOns(editing) === "62 64 62 64 62"
+    && editing.run("tunePlay.scope === 'fragment' && phase === 'intro'"),
+    "looping did not repeat both rests and notes on the selected time grid");
+editing.click("free");
+check(editing.run("fragmentLoop && !tunePlay && phase === 'intro'") && !editing.tasks.length && noteOffs(editing) === noteOns(editing),
+    "stopping a fragment preview disarmed the loop or left a note or task running");
+editing.sent.length = 0;
+editing.click("restart");
+playOut([editing]);
+check(editing.run("fragmentLoop && !tunePlay") && noteOns(editing) === "60 62 64 67 69"
+    && noteOffs(editing) === noteOns(editing),
+    "whole playback repeated or changed the persistent loop setting");
+
+editing.sent.length = 0;
+editing.click("main");
+const pointsBeforePractice = editing.run("progress.points");
+check(editing.run("fragmentLoop && phase === 'run' && step === 1 && !tunePlay") && editing.sent.length === 0,
+    "starting practice disarmed the loop, started sounding, or skipped the selected first note");
+for (let round = 0; round < 3; round++) {
+    solveStep(editing);
+    check(editing.run("phase === 'run' && step === 2"), "looped practice did not advance to the selected final note");
+    editing.press([64]);
+    editing.release([64]);
+    check(editing.run("phase === 'run' && step === 1 && fragmentLoop && !tunePlay && !progress.done[current.id]")
+        && editing.run("progress.points") === pointsBeforePractice,
+        "manual practice did not wrap silently to its first note, or a repetition awarded full-song credit");
+}
+solveStep(editing);
+editing.sent.length = 0;
+editing.click("free");
+check(editing.run("step === 2 && tunePlay.loopMs > 0") && noteOns(editing) === "62",
+    "starting an armed preview moved the practice cursor or did not loop the selection");
+editing.click("loopFragment");
+check(editing.run("!fragmentLoop && !tunePlay && phase === 'run' && step === 2") && !editing.tasks.length
+    && noteOffs(editing) === "62", "disarming the active loop left a note or timer running, or moved the practice cursor");
+solveStep(editing);
+check(editing.run("phase === 'done' && step === 3 && !progress.done[current.id]"),
+    "disarmed practice did not finish its current round cleanly at the selected end");
+
+// The toggle belongs to the mode, not to one song. A single-note song can
+// loop on repeated presses of the same key until the player disarms it.
+editing.click("loopFragment");
+editing.click("prev");
+check(editing.run("current.id === 'compositions/2' && fragmentLoop") && selectedRange(editing) === "0:1",
+    "switching songs shared the old trim or dropped the session's loop setting");
+editing.click("loopFragment");
+editing.click("loopFragment");
+clickSoon(editing, "main");
+check(editing.run("fragmentLoop && phase === 'run' && !tunePlay"), "the loop checkbox blocked an immediate Start click");
+for (let round = 0; round < 3; round++) {
+    editing.press([72]);
+    editing.release([72]);
+    check(editing.run("phase === 'run' && step === 0 && !tunePlay && !progress.done[current.id]"),
+        "the same note should practice repeatedly without a silent wrap awarding song credit");
+}
+editing.click("loopFragment");
+solveStep(editing);
+check(editing.run("phase === 'done' && progress.done[current.id] > 0"),
+    "disarming a one-note loop did not let a final normal practice round complete");
+editing.click("next");
+check(fragmentBounds(editing) === "0.75:4.5" && selectedRange(editing) === "1:3",
+    "returning to the original song discarded its edited fragment");
+editing.click("loopFragment");
+check(editing.run("fragmentLoop"), "the loop could not be rearmed before leaving the compositions mode");
+files[fileName] = JSON.stringify({ ...library, "duke-nukem": {
+    ...library["duke-nukem"],
+    notes: library["duke-nukem"].notes.map((note, index) => index === 1 ? { ...note, pitch: 63 } : note),
+} });
+editing.click("compositions");
+editing.click("compositions");
+check(fragmentBounds(editing) === "0:8" && selectedRange(editing) === "0:4" && editing.run("!fragmentLoop"),
+    "reopening compositions retained an old loop toggle or an obsolete fragment for replaced MIDI");
+files[fileName] = JSON.stringify(library).padStart(66000, " ");
+
+// A range wholly inside a rest can still be drawn and edited.
+const silent = createTrainer(false);
+silent.click("compositions");
+openTune(silent, "compositions/3", false);
+geometry = ribbonGeometry(silent);
+dragRibbon(silent, geometry.handles[1], beatX(silent, 7), middleY);
+geometry = ribbonGeometry(silent);
+dragRibbon(silent, geometry.handles[0], beatX(silent, 4.5), middleY);
+check(fragmentBounds(silent) === "4.5:7" && selectedRange(silent) === "3:3",
+    "a silent range miscounted the note at its exclusive end or could not be selected");
+const shade = silent.run("FRAGMENT_SHADE");
+check(ribbonStrokes(silent).some(([x, , w, , colour]) =>
+    colour === shade && x === beatX(silent, 4.5) && x + w === beatX(silent, 7)),
+    "the silent range was not shaded between both bracket positions");
+silent.click("main");
+check(silent.run("phase === 'intro' && !tunePlay"), "Start launched an empty practice session");
+silent.sent.length = 0;
+silent.click("free");
+check(silent.run("!tunePlay") && silent.tasks.length === 0 && silent.sent.length === 0,
+    "playing a silent range scheduled notes or a silent timer");
+silent.click("loopFragment");
+silent.click("free");
+check(silent.run("fragmentLoop && !tunePlay") && silent.tasks.length === 0 && silent.sent.length === 0
+    && fragmentBounds(silent) === "4.5:7", "attempting to loop a silent range scheduled work or changed the selection");
+
+const continuation = createTrainer(false);
+continuation.click("compositions");
+openTune(continuation, "compositions/3", false);
+geometry = ribbonGeometry(continuation);
+dragRibbon(continuation, geometry.handles[1], beatX(continuation, 1), middleY);
+for (let i = 0; i < 2; i++) {
+    continuation.box.onwheel(geometry.rect[0] + 2, middleY, 0, 1);
+}
+geometry = ribbonGeometry(continuation);
+dragRibbon(continuation, geometry.handles[0], beatX(continuation, 0.25), middleY);
+check(fragmentBounds(continuation) === "0.25:1" && selectedRange(continuation) === "1:1",
+    "an overlapping note was included in practice despite starting outside the range");
+continuation.click("free");
+const continuationStarted = continuation.time;
+check(noteOns(continuation) === "60", "preview omitted the sustained note crossing the left bracket");
+playOut([continuation]);
+check(continuation.time - continuationStarted === 375 && noteOns(continuation) === "60" && noteOffs(continuation) === "60",
+    "preview did not clip the sustained note to the selection or included the note at the right bracket");
+
+personal.click("compositions");
+files[fileName] = "{";
+personal.click("compositions");
+openTune(personal, "compositions/1", true);
+check(personal.run("phase === 'intro' && steps.length === 0"),
+    "a damaged library retained stale notes or prevented opening the catalog");
+
+// The small pointer beside the device can keep the library on a private disk.
+const privatePath = "C:/private music/smk_compositions.json";
+files[SAVE_DIR + "smk_compositions_path.txt"] = privatePath + "\n";
+files[privatePath] = JSON.stringify(library);
+personal.click("compositions");
+personal.click("compositions");
+openTune(personal, "compositions/1", false);
+check(personal.run("current.tempo === 137 && canListen()"), "the trainer did not find the personal library through its path file");
+
+// The selected-clip fallback still checks the requested title and clip bounds.
+wipeDisk();
+const songs = createTrainer(true);
+songs.run("progress.done = { 'start/0': 100 }; recount();");
+const onTrack = clipWithTune(songs.live, 1);
+onTrack.name = "Firestarter";
+onTrack.is_midi_clip = 1;
+const selectedClip = "live_set view detail_clip";
+const firestarterId = "compositions/4";
+const stillWaiting = (why) => {
+    songs.box.paint();
+    check(songs.run("phase") === "intro" && tuneOf(songs).length === 0 && songs.run("progress.points") === 100, why);
+};
+openTune(songs, firestarterId, true);
+stillWaiting("a matching clip on the track was accepted without selection");
+songs.live[selectedClip] = { name: "Omen", is_midi_clip: 1, notes: [] };
+addNote(songs.live[selectedClip], 70, 0, 1);
+songs.click("main");
+stillWaiting("an unrelated selected clip was accepted for Firestarter");
+songs.live[selectedClip] = { name: "Firestarter", is_midi_clip: 0 };
+songs.click("main");
+stillWaiting("an audio clip was accepted for Firestarter");
+songs.live[selectedClip] = { name: ["The", "Prodigy:", "Firestarter"], is_midi_clip: 1, start_marker: 16, end_marker: 18, notes: [] };
+addNote(songs.live[selectedClip], 60, 0, 1);
+addNote(songs.live[selectedClip], 72, 18, 1);
+songs.click("main");
+stillWaiting("hidden notes outside the MIDI clip's markers started a lesson");
+addNote(songs.live[selectedClip], 65, 16.25, 1);
+addNote(songs.live[selectedClip], 74, 17, 2);
+songs.click("main"); // retry after a selection change, without turning the page
+check(songs.run("phase === 'run' && steps[0].at / current.rhythm === 0.25")
+    && tuneOf(songs).map((s) => s.pitch).join(" ") === "65 74" && fragmentBounds(songs) === "0:2",
+    "START did not refresh the selected Firestarter clip or preserve silence relative to its markers");
+check(songs.run("steps[1].sound / current.rhythm === 1 && tuneEnd() / current.rhythm === 2"),
+    "the last sustained note stretched the selected Live clip past its end marker");
+songs.sent.length = 0;
+songs.click("main");
+const liveStarted = songs.time;
+check(noteOns(songs) === "65", "whole playback waited before the first note in the Live clip");
+const liveBeat = 60000 / songs.run("current.tempo");
+const liveStarts = playOut([songs]).map((time) => time - liveStarted);
+check(liveStarts.length === 1 && Math.abs(liveStarts[0] - 0.75 * liveBeat) < 0.01
+    && Math.abs(songs.time - liveStarted - 1.75 * liveBeat) < 0.01 && noteOffs(songs) === "65 74",
+    "whole playback did not honor the selected Live clip's start and end markers");
+solveStep(songs);
+solveStep(songs);
+check(songs.run("phase") === "done" && songs.run("progress.done['compositions/4'] > 0"), "playing the selected clip did not complete its named lesson");
+const earnedForSong = songs.run("progress.points");
+openTune(songs, "compositions/5", true);
+songs.press([65]);
+songs.releaseAll();
+check(songs.run("phase") === "intro" && tuneOf(songs).length === 0 && songs.run("progress.points") === earnedForSong
+      && !songs.run("progress.done['compositions/5']"), "the Firestarter clip or its score carried over into Omen");
+songs.live[selectedClip] = { name: "Firestarter", is_midi_clip: 1, notes: [] };
+for (let i = 0; i < 205; i++) {
+    addNote(songs.live[selectedClip], i === 204 ? 83 : 60, i * 0.5, 0.25);
+}
+openTune(songs, firestarterId, true);
+check(tuneOf(songs).length === 205 && tuneOf(songs)[204].pitch === 83,
+    "a long named composition clip was capped at the own-melody lesson limit");
+check(!standalone.astray && !personal.astray && !editing.astray && !songs.astray,
+    "a compositions control or fragment bracket was drawn outside the device bounds");
+
+// Import uses the device's native dialog and keeps the decoded personal
+// melody in the library, even after the original MIDI file is removed.
+wipeDisk();
+const midiPath = "C:/MIDI Files/Evening Study.mid";
+const badMidiPath = "C:/MIDI Files/Bad Data.mid";
+const importedStore = SAVE_DIR + "smk_imported_midis.jsonl";
+files[midiPath] = smf0;
+files[badMidiPath] = Buffer.from("not a MIDI file");
+const importing = createTrainer(false);
+importing.click("importMidi");
+importing.box.import_midi(midiPath);
+check(importing.midiDialog.length === 0 && importing.run("!inCompositions() && current.id === 'start/0'")
+    && !files[importedStore], "a MIDI import was allowed outside the compositions mode");
+importing.click("compositions");
+importing.click("importMidi");
+check(importing.midiDialog.length === 1 && importing.midiDialog[0].join() === "bang",
+    "the visible import control did not open the native MIDI chooser");
+importing.box.import_midi(midiPath);
+importing.box.paint();
+const importedSong = importing.run("current.song");
+check(importing.run("current.imported === true && phase === 'intro' && current.tempo === 100 && /EVENING STUDY/i.test(current.title)")
+    && typeof importedSong === "string" && tuneOf(importing).map((s) => s.pitch).join(" ") === "60 64"
+    && !!files[importedStore], "a valid MIDI from the chooser did not create and save a playable personal composition");
+const persistedBeforeError = files[importedStore];
+importing.box.import_midi("");
+importing.box.import_midi(badMidiPath);
+importing.box.paint();
+check(importing.run("current.song") === importedSong && files[importedStore] === persistedBeforeError
+    && importing.run("phase === 'intro'"), "canceling or importing damaged data changed the personal library");
+files[importedStore] += '{"id":"imported/';
+files[midiPath] = smf1;
+importing.box.import_midi(midiPath);
+check(importing.run("current.song") === importedSong && importing.run("current.tempo === 80 && COMPOSITIONS.filter(function (item) { return item.imported; }).length === 1")
+    && tuneOf(importing).map((s) => s.pitch).join(" ") === "72 76",
+    "reimporting an updated file created a duplicate entry or left the old melody");
+delete files[midiPath];
+const reloadedImport = createTrainer(false);
+reloadedImport.click("compositions");
+for (let i = 0; i < expectedSongs.length; i++) {
+    reloadedImport.click("next");
+}
+check(reloadedImport.run("current.song") === importedSong && reloadedImport.run("current.imported && canListen()")
+    && tuneOf(reloadedImport).map((s) => s.pitch).join(" ") === "72 76",
+    "a fresh device could not recover the saved melody after a partial library record and removal of the original MIDI");
+check(fragmentBounds(reloadedImport) === "0:4", "reopening imported MIDI lost the duration saved from its end marker");
+reloadedImport.click("restart");
+const importStarted = reloadedImport.time;
+check(noteOns(reloadedImport) === "72" && reloadedImport.run("steps[0].at / current.rhythm === 0.5"),
+    "whole-file playback failed to start immediately or changed the imported onset");
+const importStarts = playOut([reloadedImport]).map((at) => at - importStarted);
+check(importStarts.join() === "750" && reloadedImport.time - importStarted === 2625
+    && noteOns(reloadedImport) === "72 76" && noteOffs(reloadedImport) === noteOns(reloadedImport)
+    && reloadedImport.run("!tunePlay && phase === 'intro'"),
+    "whole-file playback lost the imported timing, notes or final silence");
+
+// Keep new imports beside the resolved personal library, too, so a pointer
+// to a private folder does not store its MIDI data next to the device.
+files[SAVE_DIR + "smk_compositions_path.txt"] = privatePath + "\n";
+files[privatePath] = JSON.stringify(library);
+const midiExtensionPath = "C:/MIDI Files/Morning Study.midi";
+const longMidiTrack = [];
+for (let i = 0; i < 2505; i++) {
+    const pitch = 64 + (i % 2) * 3;
+    longMidiTrack.push(0, 0x90, pitch, 100, 48, 0x80, pitch, 0);
+}
+files[midiExtensionPath] = standardMidi(0, [longMidiTrack]);
+const externalImport = createTrainer(false);
+externalImport.click("compositions");
+const alongsideDevice = files[importedStore];
+externalImport.box.import_midi(midiExtensionPath);
+externalImport.box.paint();
+check(externalImport.run("current.imported && canListen() && steps.length === 2505") && !!files["C:/private music/smk_imported_midis.jsonl"]
+    && files[importedStore] === alongsideDevice,
+    "a multi-chunk MIDI import was truncated or was not saved beside the resolved personal library");
+const externalReload = createTrainer(false);
+externalReload.click("compositions");
+externalReload.run("selectLesson(COMPOSITIONS[COMPOSITIONS.length - 1])");
+check(externalReload.run("current.imported && canListen() && steps.length === 2505"),
+    "the multi-chunk personal library record could not be played after reopening");
+check(!importing.astray && !reloadedImport.astray && !externalImport.astray,
+    "the import screen or the reopened personal card drew outside the device bounds");
+wipeDisk();
+Object.assign(files, diskBeforeSongs);
+
 // Every character used anywhere has a glyph, so nothing falls back to "?".
 const missing = run(`(function () {
     var texts = ["СТАРТ ДАЛЬШЕ ГОТОВО ПОСЛУШАТЬ ЗАНОВО ★ → % ?", "ВЕРСИЯ " + VERSION, "СВОБОДНО УРОКИ ГАММА АККОРД СТИЛЬ НАСТРОЕНИЕ ОПОРНЫЕ: КРАСКА ЛАДА: МИМО КУДА ИДТИ ТЕМП СТИЛЯ: ТОНИКА: ЩЁЛКНИ НОТУ НА КРУГЕ ДАЛЬШЕ: ABLETON НЕ ВИДЕН: СОВЕТ ПО СТИЛЮ СЦЕН ЛЕНТА ° + КОМБО СОВЕТ ЩЁЛКНИ: ДАЛЬШЕ ЗАДАНИЕ: НАЖМИ ЕСТЬ! X2! -5", STYLES.map(function (s) { return caps([s.name, s.drums || "", s.bass || "", s.chords || "", s.melody || ""].concat(s.play).join(" ")); }).join(" "), MOODS.map(function (m) { return caps(m[0] + ": " + m[1]) + " " + m[2]; }).join(" "), caps(nextStep({ api: true, tempo: 1, has: {}, empty: {} }, STYLES[0])), "ПУТЬ: ИЗ УРОКОВ СТУПЕНЬ ПРОЙДЕНА. СЛЕДУЮЩЕЙ НЕ ХВАТАЕТ ОЧКОВ: ПОВТОРИ УРОКИ БЕЗ ОШИБОК ИЛИ ЗАГЛЯНИ В ТРЕНИРОВКИ. ЭТО БЫЛ ПОСЛЕДНИЙ УРОК ПУТИ. ТЫ ПРОШЁЛ ВСЁ!"], seen = {}, missing = [];
-    for (var i = 0; i < LESSONS.length; i++) {
-        var item = LESSONS[i];
-        texts.push(item.title, item.why, item.hint, item.task || "", GROUPS[item.group].title);
+    var pages = LESSONS.concat(COMPOSITIONS);
+    for (var i = 0; i < pages.length; i++) {
+        var item = pages[i];
+        texts.push(item.title, item.why, item.hint, item.task || "");
         var list = buildSteps(item);
         for (var k = 0; k < list.length; k++) { texts.push(list[k].label, list[k].sub || "", list[k].sub2 || "", list[k].text || ""); }
     }
+    for (var g = 0; g < GROUPS.length; g++) { texts.push(GROUPS[g].title); }
     for (var name in BANNERS) { texts.push(BANNERS[name]); }
     texts.push(NOTE_RU.join(""), KEY_RU.join(""));
     for (var t = 0; t < texts.length; t++) {

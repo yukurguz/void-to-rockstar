@@ -4,6 +4,16 @@ MidiSuite/
 # Release archives are built by release.py
 dist/
 
+# Personal MIDI library and files written by the installed trainer
+.personal-midi/
+smk_compositions.json
+smk_compositions_path.txt
+smk_imported_midis.jsonl
+smk_trainer_progress.json
+smk_trainer_probe.txt
+smk_trainer_probe.json
+smk_trainer_clicks.json
+
 __pycache__/
 *.pyc
 

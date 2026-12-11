@@ -2,7 +2,7 @@
 
 The device is Ableton's stock "Max MIDI Effect" template with a jsui object
 added: the template's own header is reused and only the patcher JSON is
-replaced. The script it loads is sprites_data.js + smk_trainer.js in one file.
+replaced. The device loads the bundled trainer scripts from one JavaScript file.
 
 Usage:  py build.py [destination folder]
 
@@ -23,7 +23,9 @@ HERE = Path(__file__).parent
 DEVICE_NAME = "SMK Trainer"
 SCRIPT_NAME = "smk_trainer.js"
 # jsui loads a single file, so the baked animation frames go in front of the code.
-SCRIPT_SOURCES = ["sprites_data.js", "smk_trainer.js", "lang_en.js", "lang_en_rules.js"]
+SCRIPT_SOURCES = ["sprites_data.js", "midi_import.js", "smk_trainer.js", "lang_en.js", "lang_en_rules.js"]
+
+
 def trainer_size():
     """The size the trainer draws in, as its script declares it."""
     source = (HERE / "smk_trainer.js").read_text(encoding="utf-8")
@@ -76,6 +78,8 @@ def line(source, outlet, destination, inlet):
 def build_patcher(patcher):
     patcher["openinpresentation"] = 1
     patcher["title"] = DEVICE_NAME
+    chooser = newobj("obj-25", "opendialog .mid .midi", 1, ["", "bang"], 356.0, 390.0)
+    chooser["box"]["varname"] = "smk_midi_chooser"
     patcher["boxes"] += [
         newobj("obj-20", "notein", 1, ["int", "int", "int"], 200.0, 34.0),
         newobj("obj-21", "pack 0 0", 2, [""], 200.0, 64.0),
@@ -94,6 +98,8 @@ def build_patcher(patcher):
             "presentation_rect": [0.0, 0.0, float(WIDTH), float(HEIGHT)],
         }},
         newobj("obj-24", "noteout", 3, [], 200.0, 390.0),
+        chooser,
+        newobj("obj-26", "prepend import_midi", 1, [""], 356.0, 425.0),
     ]
     patcher["lines"] += [
         line("obj-20", 0, "obj-21", 0),   # pitch
@@ -101,6 +107,8 @@ def build_patcher(patcher):
         line("obj-21", 0, "obj-22", 0),
         line("obj-22", 0, "obj-23", 0),
         line("obj-23", 0, "obj-24", 0),   # what the trainer plays itself: a chord, a scale, a tune
+        line("obj-25", 0, "obj-26", 0),   # a chosen path as a single Max symbol
+        line("obj-26", 0, "obj-23", 0),
     ]
 
 

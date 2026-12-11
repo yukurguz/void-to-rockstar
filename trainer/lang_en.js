@@ -2879,7 +2879,25 @@
         "СТОП": "STOP",
         "СЛУШАТЬ": "LISTEN",
         ". Здесь первые 200 нот": ". Here: first 200 notes",
-        "НЕТ ЗВУКА: ТУТ БАРАБАНЫ": "NO SOUND: DRUMS HERE"
+        "НЕТ ЗВУКА: ТУТ БАРАБАНЫ": "NO SOUND: DRUMS HERE",
+        "Композиции": "Song study",
+        "Тетрис: Коробейники": "Tetris: Korobeiniki",
+        "Две фразы народной мелодии. Сыграй их подряд и сохрани ровный ритм в паузах.": "Two phrases from the folk tune. Play both and keep time through the rests.",
+        "Марио: Ground Theme": "Mario: Ground Theme",
+        "Артемьев: Space Melody": "Artemyev: Space Melody",
+        "В библиотеке нет этой мелодии. Можно выбрать одноимённый MIDI-клип.": "Tune missing from the library. Select a MIDI clip with the same name.",
+        "Слушай мелодию или нажми Старт и сыграй её по подсвеченным клавишам.": "Listen to the tune or press Start and play the highlighted keys.",
+        "Синяя клавиша сейчас, полоска на клавише потом. Октава любая.": "Blue key: now. Bar on a key: next. Any octave.",
+        "НАЗАД": "BACK",
+        "ЦЕЛИКОМ": "FULL",
+        "ФРАГМЕНТ": "EXCERPT",
+        "ЗАГРУЗИТЬ MIDI": "LOAD MIDI",
+        "НЕ УДАЛОСЬ ПРОЧИТАТЬ MIDI": "COULD NOT READ MIDI",
+        "MIDI ОТКРЫТ ДО ПЕРЕЗАПУСКА": "MIDI OPEN FOR THIS SESSION",
+        "НЕ УДАЛОСЬ ОТКРЫТЬ ДИАЛОГ MIDI": "COULD NOT OPEN THE MIDI DIALOG",
+        "ЦИКЛ": "LOOP",
+        "ФРАГМЕНТ ПРОЙДЕН!": "EXCERPT COMPLETE!",
+        "ВЫБЕРИ НОТЫ ДЛЯ СТАРТА": "SELECT NOTES TO START"
     };
     for (var key in TEXT) {
         if (TEXT.hasOwnProperty(key)) {

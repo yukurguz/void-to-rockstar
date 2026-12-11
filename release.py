@@ -38,6 +38,8 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         staging = Path(temp)
         build.build(staging / "SMK Trainer")
+        (staging / "trainer").mkdir()
+        shutil.copy(ROOT / "trainer" / "import_compositions.py", staging / "trainer")
         shutil.copytree(ROOT / "ableton" / "SMK37", staging / "SMK37 Remote Script" / "SMK37")
         shutil.copytree(ROOT / "bridge", staging / "Bluetooth Bridge")
         for name in ("INSTALL.md", "INSTALL.en.md", "SMK-37-Bluetooth-MIDI.md", "SMK-37-Bluetooth-MIDI.en.md",

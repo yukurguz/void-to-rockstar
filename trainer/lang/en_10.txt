@@ -1,0 +1,18 @@
+2877	Song study
+2878	Tetris: Korobeiniki
+2879	Two phrases from the folk tune. Play both and keep time through the rests.
+2880	Mario: Ground Theme
+2881	Artemyev: Space Melody
+2882	Tune missing from the library. Select a MIDI clip with the same name.
+2883	Listen to the tune or press Start and play the highlighted keys.
+2885	Blue key: now. Bar on a key: next. Any octave.
+2886	BACK
+2887	FULL
+2888	EXCERPT
+2889	LOAD MIDI
+2890	COULD NOT READ MIDI
+2891	MIDI OPEN FOR THIS SESSION
+2892	COULD NOT OPEN THE MIDI DIALOG
+2893	LOOP
+2894	EXCERPT COMPLETE!
+2895	SELECT NOTES TO START

@@ -56,7 +56,7 @@ function File() {
 
 const sandbox = { mgraphics, Task, File, patcher: { filepath: "C:/preview/SMK Trainer.amxd" }, outlet: () => {}, post: () => {} };
 vm.createContext(sandbox);
-for (const file of ["sprites_data.js", "smk_trainer.js", "lang_en.js", "lang_en_rules.js"]) {
+for (const file of ["sprites_data.js", "midi_import.js", "smk_trainer.js", "lang_en.js", "lang_en_rules.js"]) {
     vm.runInContext(readFileSync(join(HERE, file), "utf8"), sandbox, { filename: file });
 }
 const run = (code) => vm.runInContext(code, sandbox);
