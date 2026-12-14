@@ -1,58 +1,63 @@
-# Installation
+# Install SMK Trainer 0.14.0
 
-[Русская версия](INSTALL.md)
+[Русская версия](INSTALL.md) · [Download SMK Trainer (.zip)](https://github.com/yukurguz/void-to-rockstar/releases/download/v0.14.0/smk-trainer-0.14.0.zip) · [Releases](https://github.com/yukurguz/void-to-rockstar/releases)
 
-You need Windows, Ableton Live 12 and an M-Vave SMK-37 keyboard. The trainer needs Live Suite or Max for Live.
+SMK Trainer is a **Max for Live MIDI effect** for **Ableton Live 12**. You need Max for Live, included in Live Suite or available separately for Live Standard, and a MIDI keyboard that Live can see. A regular MIDI input is enough for playing lessons. The [SMK-37 kit](#optional-smk-37-kit) adds controller mappings and a Windows Bluetooth bridge.
 
-Everyone's User Library folder is in a different place. You can find yours in Ableton: **Settings → Library → Location of User Library**.
+[Keyboard range](#keyboard-range) · [Song study](#choosing-a-composition) · [Free Play](#free-play) · [Troubleshooting](#troubleshooting)
 
-## 1. Connecting over Bluetooth
+## First setup
 
-Do everything in the guide [SMK-37-Bluetooth-MIDI.en.md](SMK-37-Bluetooth-MIDI.en.md). As a result a MIDI port called `SMK-37 BT` appears in the system. If the keyboard is connected with a USB cable, this step is not needed, and wherever `SMK-37 BT` is named below, choose the keyboard's own port instead.
+1. Unzip `smk-trainer-0.14.0.zip`. In Live, find your User Library under **Settings → Library → Location of User Library**.
+2. Copy **both** `SMK Trainer.amxd` and `smk_trainer.js` from the extracted `SMK Trainer` folder to `User Library/Presets/MIDI Effects/Max MIDI Effect/`. Keep them together in a writable folder so the trainer can save your progress.
+3. Connect your keyboard. In **Settings → Link, Tempo & MIDI**, find its **input** and enable **Track**. No SMK37 script, Remote mapping or Bluetooth helper is required for standard MIDI notes.
+4. Create a MIDI track. Under **MIDI From**, choose your keyboard’s port and **All Channels**. Set **Monitor** to **In**. Alternatively, set **Monitor** to **Auto** and enable the track’s **Arm** button.
+5. Load an instrument on that track. In Live’s browser, open **User Library → Presets → MIDI Effects → Max MIDI Effect**. Drag **SMK Trainer** onto the track **before the instrument**. The instrument produces the sound.
+6. Use **EN** or **RU** at the bottom of the lesson panel. Set the [keyboard range](#keyboard-range), open **Where to start**, press **Start** and play any key. The first step should advance and you should hear the instrument.
 
-From then on, before every start of Ableton, switch the keyboard on and run `start-bridge.cmd` from the `Bluetooth Bridge` folder. It goes through the whole chain from the keyboard to the port, repairs what it can and says for each link whether it is in order; at the end it asks you to press a key on the SMK-37 and checks that the note arrived. The command `start-bridge.cmd -Shortcut` puts a shortcut called "SMK-37 мост" (Russian for "SMK-37 bridge") on the desktop, so that one click starts the bridge. To have the bridge come up by itself when you sign in to Windows, run `start-bridge.cmd -Install` once.
+**Upgrading** — Replace both device files together. Keep `smk_trainer_progress.json`, your local library and its settings. Reopen the device in Live. Check the version on the panel for every copy you use.
 
-## 2. The keyboard script
+If Live receives no notes, check [Ableton’s MIDI controller guide](https://help.ableton.com/hc/en-us/articles/360011853159-MIDI-controllers-FAQ). The [Max for Live manual](https://www.ableton.com/en/manual/max-for-live/) lists compatible Live editions.
 
-1. Copy the `SMK37` folder from `SMK37 Remote Script` to `User Library\Remote Scripts\`. If there is no `Remote Scripts` folder, create it.
-2. Restart Ableton.
-3. Open **Settings → Link, Tempo & MIDI**.
-4. In the first row choose: **Control Surface** → `SMK37`, **Input** → `SMK-37 BT`, **Output** → `None`.
-5. In the list of ports, for the input `SMK-37 BT` switch on **Track** and **Remote**, and switch off Sync and MPE.
-6. For the output `SMK-37 BT` clear every tick box. Otherwise the signal goes round in a circle and loopMIDI mutes the port.
+## Keyboard range
 
-## 3. Tracks
+Click the **keyboard icon and key count** next to **RU / EN**. The default is **37 keys**. Count both white and black keys, including the two endpoints.
 
-- On the keys track: **MIDI From** → `SMK-37 BT`, channel `Ch. 4`.
-- On the drum track with a Drum Rack: **MIDI From** → `SMK-37 BT`, channel `Ch. 9`.
-- To hear both at once, set **Monitor** → `In` on both.
+| Keys | MIDI notes | Range |
+|---|---|---|
+| 12 | 60–71 | C–B, twelve chromatic notes |
+| 13 | 60–72 | C–C, 1 octave |
+| 25 | 48–72 | C–C, 2 octaves |
+| 32 | 53–84 | F–C |
+| **37** | 48–84 | C–C, 3 octaves |
+| 49 | 36–84 | C–C, 4 octaves |
+| 61 | 36–96 | C–C, 5 octaves |
+| 73 | 24–96 | C–C, 6 octaves |
+| 76 | 28–103 | E–G |
+| 85 | 24–108 | C–C, 7 octaves |
+| 88 | 21–108 | A–C, full piano keyboard |
+| 97 | 12–108 | C–C, 8 octaves |
 
-## 4. The trainer
+1. Select a preset. For an exact match, press **Learn** and play your lowest and highest keys in either order. The inclusive span can be **12–128 keys** within MIDI notes **0–127**.
+2. Use **−12 / +12** to shift the range by an octave or **−1 / +1** to move it by a semitone. If you change the octave on the controller, use **Learn** again to match it.
+3. Play a few notes to check that the right keys light up. Click **Apply** to save the range with your shared progress. **Cancel** keeps the previous setting.
 
-1. Copy both files from the `SMK Trainer` folder (`SMK Trainer.amxd` and `smk_trainer.js`) to `User Library\Presets\MIDI Effects\Max MIDI Effect\`. The two files must be next to each other.
-2. In Ableton's browser open **User Library → Presets → MIDI Effects → Max MIDI Effect**.
-3. Drag **SMK Trainer** onto the keys track.
-4. Start with the lesson "Where to start": it explains what is where on the screen.
+The range changes the on-screen keyboard and practice prompts. Notes sent to the instrument, recorded notes and playback keep their original pitches. Drum mappings stay the same. On a small keyboard, a warning appears if a particular bass and chord combination or two-hand shape cannot fit.
 
-The language of the trainer is chosen with RU / EN in the bottom left corner of its right-hand panel, and the choice is remembered.
+## Course and controls
 
-Drag the trainer onto the drum track as well: then it hears both the keys and the pads, whichever of the two tracks is selected. The two copies share their points.
-
-The lessons on synths and effects name the encoders by number (K1–K8). The numbers are right when the `SMK37` script from step 2 is running and the device has been selected with a click on its title bar. You can turn the same knobs with the mouse too: the trainer watches the knob itself, not what turned it.
-
-In the lessons on synths the instrument on the track is replaced. Save your own sound first with the floppy disk icon in the instrument's title bar.
-
-The course has 1087 lessons across 42 levels. NEXT advances to the next lesson, and the upper arrows switch levels. The PATH line counts completed lessons, and the yellow mark shows your current lesson. Points unlock levels. If you need more points, the trainer shows how many to earn. You can take lessons in any order in the genre levels, "Drills", "Melodies", "Your melody" and "As the masters do".
-
-The lessons on the sequencer and on composition and those of the level "As the masters do" look at the clip that is open in the note editor and, if none is open, at the clips of the track the trainer is on.
-
-In the "Melodies" level a tune is played one note at a time: the blue key is the one to press now, the bar on a key marks the one after it, and the ribbon above the keys shows how long the notes are. The keys need not be let go between the notes. The LISTEN button on the title card of a lesson plays the whole tune; inside the lesson it plays two bars from where you stand. Pressing a key stops the playback.
-
-The "Your melody" level teaches from a clip of your own. Drag a MIDI file or a clip with the tune onto the track the trainer is on, click the clip and open the lesson "From clip: part 1". The trainer takes the upper voice of the clip and cuts it into parts of four bars (a long clip gets longer parts, so that eight lessons cover all of it); the last lesson plays the whole clip, 200 notes at the most. A clip that holds one melody and no accompaniment works best.
+- **Next** advances through 1,087 lessons across 42 levels. The upper arrows change the level. **Path** marks your current lesson in yellow. Points unlock new levels. **Drills** opens at 100 points and gives a different task on each run.
+- **Synth and effect lessons** check the parameters in Live. Adjust them with the mouse or your own mappings. K1–K8 refer to the optional SMK-37 script. Save any sound you want to keep before a lesson asks you to replace an instrument.
+- **Melodies** shows the current key in blue, marks the next key with a bar and shows note lengths on the ribbon. **Listen** plays the tune from the lesson card or two bars from your current position inside the lesson. Press a key to stop playback.
+- **Your melody** uses a Live MIDI clip. Drag the file onto the trainer’s track, select the clip and open **From clip: part 1**. The trainer takes the upper voice and divides it into up to eight parts of four bars or more, plus a lesson for the full clip. Each lesson takes at most 200 notes. A single melody works best.
+- **Sequencer, composition and Masters at work** use the MIDI clip open in the note editor or look for clips on the trainer’s track.
+- **Optional drum lessons** use a MIDI track with **SMK Trainer → Drum Rack**. Route the drum input to that track and play the requested pad notes. Keep a copy of the trainer on the keys track to share progress. If keys and pads share a port, separate their channels according to your controller’s settings.
 
 ### Choosing a composition
 
-Press the vertical **Song study** button to the right of the animation. All 13 song cards are available from the start. Use the arrows beside the song number to choose a piece. The vertical **Back** button returns you to your previous mode.
+Press the vertical **Song study** button to the right of the animation, then **Library**. Choose a section and an artist or game, then click a song. Scroll the column under the pointer with the wheel. Use the **RU** or **EN** on-screen keyboard to search for part of a title or artist name. **Reset all** clears the search and filters.
+
+The arrows beside the song number step through the entire library. Press **Back** to close the library and again to return to your previous mode.
 
 Press **Load MIDI** and choose a `.mid` or `.midi` file to add your own tune. The trainer chooses a melodic track and opens its card. Imported cards stay in your local catalogue after a restart.
 
@@ -60,9 +65,11 @@ Drag the orange brackets on the note ribbon to set excerpt boundaries on the gri
 
 Check **Loop** to return to the first note after you play the last note of the excerpt. With **Loop** checked, **Excerpt** repeats at the interval set by the brackets. **Stop** stops the audio and leaves **Loop** checked for practice.
 
-The Tetris card includes the folk tune *Korobeiniki*. The other cards read from your local song library. If the library is already set up, open the card and start playing.
+The Tetris card includes the folk tune *Korobeiniki*. The other 12 original cards use your own library or a matching Live clip. The download contains no personal MIDI collection.
 
-**Building your library.** Create a `.personal-midi` folder in the source project. Put your `.mid` or `.midi` files there using the names in the table below. From the project root, run the following PowerShell commands. Replace the example output folder with the folder containing your installed `SMK Trainer.amxd`.
+#### Local library for the 12 named cards
+
+To fill these cards in one batch, use the included Python script. In the extracted ZIP folder, create `.personal-midi` alongside `trainer` and put your `.mid` or `.midi` files there. Use the filenames below. Open PowerShell in the extracted folder and replace the output directory in the second command with the location of your installed `SMK Trainer.amxd`.
 
 ```powershell
 py trainer/import_compositions.py .personal-midi --list
@@ -88,43 +95,68 @@ To keep the JSON elsewhere, create `smk_compositions_path.txt` beside the device
 | Vangelis: Pulstar | `pulstar.mid` |
 | Artemyev: Space Melody | `space-melody.mid` |
 
-**Playing from a Live clip.** If the chosen song is missing from your library, drag the MIDI onto a track in Live. Choose the clip with the melody and give it the piece title (`Magic Fly`) or the full card title (`Space: Magic Fly`). Select that clip and press **Start** on its card. The trainer takes the upper voice of the selected clip.
+#### Playing from a Live clip
+
+If the chosen song is missing from your library, drag the MIDI onto a track in Live. Choose the clip with the melody and give it the piece title (`Magic Fly`) or the full card title (`Space: Magic Fly`). Select that clip and press **Start** on its card. The trainer takes the upper voice of the selected clip.
 
 The clip name `Magnetic Fields Part 2` also matches the second Jarre lesson. *Pop Corn* is Jarre’s version of Gershon Kingsley’s piece. *Space Melody* uses Artemyev’s theme from the film *Siberiade*.
 
-### Free play
+#### Adding a MIDI collection
 
-The FREE PLAY button opens free play; the LESSONS button returns to the lesson you were on. In free play the upper arrows change the style and the lower ones the mood (there are 18 of them, from major and minor to cosmic, weightless and futuristic); a click on a note in the outer ring of the circle sets the tonic; the SCALE button plays the scale of the mood, and CHORD plays the main chord. Under the keys there are two columns. On the left are marks for what the project already has, and under them one tip: the trainer picks it itself from what you are doing (playing outside the mode, the rhythm stumbling, no left hand, a move to the bass track, listening to a loop). Point the cursor at the tip and it freezes (corner marks appear around it) until the cursor leaves: this lets you read it to the end. Click the tip to get another one. On the right is the coach's task: its keys are lit orange, and the cells at the bottom show how much is done; a click on the task explains what it is for. The trainer tells which part a track plays by its device (a Drum Rack means drums), by its name (bass, pad, lead, "бас", "аккорды", "мелодия" and so on) or by the notes of its first clip: low notes mean bass, three notes at once mean chords. If it gets this wrong, rename the track.
+Create a folder called `smk_catalog` next to `smk_compositions.json`, or next to the device if you use the default location. Put `.mid` files and an `index.json` list in it. For a file called `my-song.mid`, the list might look like this.
 
-The device is wide: 986 pixels. If the right edge (the stage) is cut off after an update, delete the trainer from the track and drag it in from the browser again.
+```json
+[{"id":"my-song","category":"My tunes","artist":"Game","name":"Main Theme","aliases":"Opening"}]
+```
 
-Ableton shows the devices of one track only, so the trainer is visible while its track is selected. To have it at hand everywhere, copy it to every MIDI track (select the device's title bar, Ctrl+C, then Ctrl+V on another track) or save the track with the trainer as the template for new ones: right-click the track's title bar, Save as Default MIDI Track. The copies behave as one trainer: the lesson, the step, the style and the points of one appear in the others a second later. Each copy hears the notes on its own track and passes them at once to the copy that is on the screen: that copy shows the keys and judges the playing, whichever track is selected. When you change track, the mood of the stage and the streak you have built pass to the new copy. If there are no devices on the screen at all (the clip editor is open), each copy judges the playing on its own track.
+Use the filename without `.mid` for `id`. Use up to 80 lowercase ASCII letters, digits, hyphens and underscores, starting with a letter or digit. Give every song a unique ID and keep it when changing the display name so progress carries over. The optional `aliases` field adds alternative search terms. You can add English labels with `categoryEn`, `artistEn` and `nameEn`.
 
-The trainer does not mistake pad hits on a track with a Drum Rack for keys. In free play only their rhythm counts: the keys in the picture do not light up, and a steady beat sets the stage rocking. A lesson for the keys does not hear pads from another track; a lesson for the pads does.
+To list the same song under both its artist and its game, add `"alsoIn":{"category":"Games","artist":"Game title"}` to the song entry. Both listings open the same card and share progress. The song appears once in the full list.
 
-For cacophony the trainer takes points away: five at once and one more for every hit while it lasts. The score does not fall below the threshold of a level that is already open, so a level cannot be closed by noise. In a lesson the keys the step asks for do not count as noise.
+Leave Song study and open it again. The new cards appear after the first 13. The trainer reads each MIDI when you choose its card. The files stay on your computer.
 
-The "Drills" level opens at 100 points. Its lessons can be taken as many times as you like: every run gives a new task, and a repeat earns 15 points.
+### Free Play
 
-The points are kept in the file `smk_trainer_progress.json` next to the device. To start from zero, delete this file.
+Press **Free Play**. Use the upper arrows to change style, the lower arrows to change mode and the outer ring of the chord wheel to set the tonic. **Scale** and **Chord** play examples. **Lessons** takes you back to the course.
 
-## If something is wrong
+The coach’s task appears on the right, with orange highlights on the target keys. Click the task for an explanation. The tip on the left responds to your playing or the Live Set. Hover to hold it still or click for another tip. The trainer uses devices, track names and clip notes to infer each track’s role. Rename a track if its role is wrong.
 
-| What happens | What to check |
+A steady run earns points. Cacophony costs five points and one more per subsequent hit until it ends. Your score stays at or above the threshold of your highest unlocked level. On a Drum Rack track, pad hits count towards rhythm in Free Play.
+
+## Multiple tracks and local files
+
+Live shows the devices of the selected track. Copy SMK Trainer to other MIDI tracks to see it there. Keep a copy on the track receiving notes. Copies share the lesson, step, style, keyboard range and points. To include the device on new tracks, right-click the track header and choose **Save as Default MIDI Track**.
+
+The trainer saves progress in `smk_trainer_progress.json` beside the device. To start over, close Live and move this file to a backup folder. **Load MIDI** saves imported melodies in `smk_imported_midis.jsonl` in the local library folder, which defaults to the device folder. Keep personal MIDI files, these data files and `smk_catalog` private when sharing the plug-in.
+
+## Optional SMK-37 kit
+
+[Download smk37-kit-0.14.0.zip](https://github.com/yukurguz/void-to-rockstar/releases/download/v0.14.0/smk37-kit-0.14.0.zip) for the M-Vave SMK-37 Elite mappings or the Windows Bluetooth bridge. The kit already includes the same SMK Trainer. Follow [First setup](#first-setup) for its two device files.
+
+### USB or Bluetooth
+
+With USB, use the keyboard’s own port in the instructions below. For Bluetooth on Windows, follow the [Bluetooth guide](https://github.com/yukurguz/void-to-rockstar/blob/v0.14.0/SMK-37-Bluetooth-MIDI.en.md), also in the kit. This sets up a loopMIDI port named `SMK-37 BT`.
+
+Before launching Live over Bluetooth, turn on the keyboard and run `start-bridge.cmd` from `Bluetooth Bridge`. The script checks loopMIDI, MIDIberry and an incoming note. Run `start-bridge.cmd -Shortcut` for a desktop shortcut or `start-bridge.cmd -Install` for automatic startup at Windows sign-in.
+
+### Controller script and channels
+
+1. Copy `SMK37` from `SMK37 Remote Script` into `User Library/Remote Scripts/`. Create the directory if needed. Restart Live.
+2. In **Settings → Link, Tempo & MIDI**, use a free row. Set **Control Surface** to `SMK37`, **Input** to the keyboard’s port and **Output** to `None`.
+3. Enable **Track** and **Remote** for that input. Disable **Sync** and **MPE**. For the virtual `SMK-37 BT` output, leave every option off to prevent feedback through loopMIDI.
+4. **Only with this script**, set **MIDI From** to that port and **Ch. 4** for keys and wheels. For pads on the Drum Rack track, use the same port and **Ch. 9**. Set **Monitor** to **In** on both tracks to hear both at once.
+5. Click the instrument or effect title bar to control its parameters with **K1–K8**. Faders 1–4 control the volume of tracks 1–4.
+
+## Troubleshooting
+
+| Symptom | What to check |
 |---|---|
-| After a reboot the keyboard is silent, and the Input field of the Control Surface shows `None` | The port has come up under a different name. Run `start-bridge.cmd`, then choose Input → `SMK-37 BT` again |
-| `SMK37` is not in the Control Surface list | The folder is at `User Library\Remote Scripts\SMK37`, and Ableton has been restarted |
-| The encoders turn the wrong way | Change `ENCODER_LOW_VALUE_INCREASES` in `SMK37.py` |
-| The pads or faders do not respond | Your keyboard uses different numbers: correct the constants at the top of `SMK37.py` |
-| It is not clear which version of the trainer is loaded | The version number is written in the bottom right corner of the panel, under the coloured labels |
-| Another track is selected, and the trainer on it does not see what I play | Fixed in version 0.9.3: the copy on the screen receives the notes from the copies on the other tracks. The trainer must also be on the track the notes arrive at (for the keys this is the track with channel `Ch. 4`), and all the copies must be the same version: it is written in the bottom right corner of the panel |
-| Ableton stutters or freezes | Fixed in version 0.9.2. In free play the trainer used to create dozens of objects every second to talk to Ableton; now it manages with one, looks through the project once every few seconds and asks Ableton nothing while it is not on the screen. A still picture is redrawn 6 times a second instead of 12 |
-| One click on an arrow turns two pages | Fixed in version 0.4.1. A mouse button often sends two presses instead of one, about 0.1 s apart, and the second arrives as a double click; the trainer used to count it as a separate press. If it happens again, put an empty file `smk_trainer_probe.txt` next to the device, reload the device and click around: everything Max sent will be in `smk_trainer_clicks.json` |
-| Quick clicks on an arrow are skipped | Of two clicks less than 0.15 s apart only the first counts: this stops one press from turning two pages. Click a little more slowly or use the NEXT button |
-| The panel used to have a COURSES button, and now it is gone | Since version 0.4.0 the courses stand in the common row of levels. The points and the completed lessons have been kept |
-| A NOTES or CLIP step is not counted by itself | Open the clip you need with a double click: the trainer reads the clip that is shown in the note editor. An audio clip has no notes. If everything is done, press DONE |
-| A DEVICE or KNOB step is not counted by itself | The device must be on the same track as the trainer (for drums, on the track with the Drum Rack). If everything is done and the step is still waiting, press DONE |
-| An encoder turns a different knob from the one named in the lesson | The `SMK37` script is an old version: copy the new one and restart Ableton |
-| The trainer shows an empty window | `smk_trainer.js` is not next to `SMK Trainer.amxd` |
-| The trainer does not see the keys | The track is set to the wrong channel; it must be `Ch. 4` |
-| The Mod wheel does not change the sound | In the instrument itself the wheel is not assigned to any parameter |
+| The trainer stays blank | Put the release copy of `smk_trainer.js` beside `SMK Trainer.amxd`. If the panel is cropped after an update, drag in a fresh copy from Live’s browser. |
+| The trainer does not see any notes | Enable **Track** for the input, select the correct **MIDI From** port and **All Channels**, then use **Monitor In** or **Auto** with **Arm**. Only the optional SMK-37 script setup uses the split above. |
+| Keys light up but there is no sound | Load an instrument after SMK Trainer on the same MIDI track. Check the track’s audio output. |
+| The wrong keys light up | Press **Learn**, play the two outer keys and click **Apply**. Check the controller’s octave and transpose buttons. |
+| Switching tracks hides incoming notes | Put the same version of SMK Trainer on the input track and the selected track. Check the version on each panel. |
+| A clip or control step does not advance | Open the intended MIDI clip in the note editor or check that the device is on the trainer’s track. Press **Done** if you have completed the step. |
+| A song card has no melody | Open a matching MIDI clip or check your local library. For a custom collection, match the `id` in `index.json` to the filename without `.mid`. |
+| SMK-37 only — Input shows `None` after restarting | Run `start-bridge.cmd` if using Bluetooth, then reselect the input port. |
+| SMK-37 only — the script is missing or the controls differ | Check `User Library/Remote Scripts/SMK37/` and restart Live. Firmware may use different MIDI numbers. See the constants and `ENCODER_LOW_VALUE_INCREASES` in `SMK37.py`. |

@@ -1,131 +1,92 @@
-# Void to Rockstar
+# SMK Trainer for Ableton Live 12
 
-**English** | [Русский](README.ru.md)
+**English** · [Русский](README.ru.md) · [Installation](INSTALL.en.md) · [Releases](https://github.com/yukurguz/void-to-rockstar/releases)
 
-[![The ad: a beginner plays cacophony, becomes a middling player, takes the course and comes out a virtuoso](docs/smk-trainer-promo.gif)](docs/smk-trainer-promo.mp4)
+**[Download SMK Trainer 0.14.0 (.zip)](https://github.com/yukurguz/void-to-rockstar/releases/download/v0.14.0/smk-trainer-0.14.0.zip)**
 
-The whole film with sound: [docs/smk-trainer-promo.mp4](docs/smk-trainer-promo.mp4), 37 seconds. Its titles are in Russian.
+SMK Trainer is a **Max for Live MIDI effect** from the **Void to Rockstar** project. Learn to play on your MIDI keyboard, practise your own songs and build a track in Live. The trainer highlights the next key, names the chords you play and gives feedback on your timing.
 
-**SMK Trainer will teach anyone to play.** You have never touched a keyboard, you have no ear, no time, and it is too late to start: the void has heard all of this before and does not object. The trainer takes you from the first note to a track of your own. Who walks on stage after that is up to you.
+![Two-hand lesson, keyboard settings and Free Play in SMK Trainer](docs/keyboard.png)
 
-**SMK Trainer** is a Max for Live device. It sits on a track in Ableton Live, hears every note and teaches the keys from zero: it shows which key to press, suggests the chord, sets tasks you can manage and judges your playing honestly, from cacophony to the rank of a virtuoso.
+## Play your first notes
 
-- **1087 lessons across 42 levels** take you from your first note to polyphony, the circle of fifths and a finished track.
-- **Free play in 67 styles**: classical, house, techno, drum and bass, jazz, soul, jazz-rock and their kin. Every style has a scenery of its own, two dancers of its own, and advice on how to play it and how to make its sound.
-- **A coach and advice**: 27 tasks in free play, and one piece of advice at a time that looks both at your hands and at the project in Ableton.
-- **A verdict on your playing**: a gauge from noise up to two ranks above "cosmos". A combo earns points, cacophony costs them.
+You need **Ableton Live 12 with Max for Live** and a MIDI keyboard. Live Suite includes Max for Live. The SMK-37 controller script is optional.
 
-> The trainer speaks Russian and English. Pick RU or EN in the bottom left corner of its right-hand panel; the choice is remembered.
+1. Unzip the download. Copy `SMK Trainer.amxd` and `smk_trainer.js` from the `SMK Trainer` folder into `User Library/Presets/MIDI Effects/Max MIDI Effect/`. Keep both files together.
+2. In **Settings → Link, Tempo & MIDI**, turn on **Track** for your keyboard’s input. On a MIDI track choose your keyboard under **MIDI From** and select **All Channels**. Set **Monitor** to **In**, or use **Auto** and enable **Arm**.
+3. Put **SMK Trainer** before an instrument on that track. The instrument provides the sound.
+4. Click the keyboard icon beside **RU / EN**. Pick a size or press **Learn** and play the two outermost keys in either order. Click **Apply**. Open **Where to start**, press **Start** and play any key.
 
-The trainer is written for the M-Vave SMK-37 Elite MIDI keyboard (the Movetone version) and Ableton Live 12. The playing lessons listen to plain MIDI notes but have not been tried on other keyboards; the knob and pad numbers in the lessons on sound are those of the SMK-37. Next to the trainer the kit holds what this keyboard needs on Windows: a Bluetooth connection and a mapping of its controls.
+The default is **37 keys**. Presets cover **12, 13, 25, 32, 37, 49, 61, 73, 76, 85, 88 and 97 keys**, including C-to-C layouts from one to eight octaves. **Learn** accepts any span from 12 to 128 keys within MIDI notes 0–127. The setting adjusts the display and practice prompts. Your notes, recordings and playback keep their original pitches.
 
-## What is in the kit
+Use the mouse to adjust synths and effects directly in Live. Drum lessons use a separate Drum Rack setup. See [keyboard ranges and setup](INSTALL.en.md#keyboard-range) and [troubleshooting](INSTALL.en.md#troubleshooting).
 
-| What | Where | What for |
-|---|---|---|
-| Bluetooth MIDI guide | [SMK-37-Bluetooth-MIDI.en.md](SMK-37-Bluetooth-MIDI.en.md) | Connect the keyboard without a cable through loopMIDI and MIDIberry |
-| Bridge starter | [bridge](bridge) | One click brings the bridge up and checks it: the loopMIDI port, MIDIberry, and that a note from the keyboard reaches the port |
-| Keyboard script for Ableton | [ableton/SMK37](ableton/SMK37) | Encoders, faders and pads control Ableton at once |
-| SMK Trainer | [trainer](trainer) | Learn to play and to use Ableton, inside Ableton |
+## Pick a way to practise
 
-Installation is described in [INSTALL.en.md](INSTALL.en.md).
+- **The course** has 1,087 lessons across 42 levels. Go from finding C to playing with both hands, shaping a synth sound, arranging scenes and exporting a track. The trainer checks notes in order and measures how evenly you play.
+- **Free Play** offers 67 styles, 18 modes and 27 coaching tasks. Choose a tonic on the chord wheel, follow the orange keys and see how your playing changes the animated stage. The trainer also reads the current Live Set and suggests what to work on next.
+- **Song study** opens from the course or Free Play at any score. In **Library**, browse by section, artist or game and search by title. You can add a whole MIDI collection alongside the original 13 cards. Tetris includes the folk tune *Korobeiniki*. The other 12 cards, including Mario, DOOM, The Prodigy, Space and Jean-Michel Jarre, play from your personal MIDI library or a matching clip selected in Live. [Choose a song or set up a local library](INSTALL.en.md#choosing-a-composition)
+- **Load MIDI** opens a local `.mid` or `.midi` file. Set the orange brackets around a phrase and loop it. You can also learn the top line of a Live clip in **Your melody**.
+- **RU / EN** switches the lessons, interface and tips between Russian and English. Copies of the trainer on different MIDI tracks share your progress.
 
-## The keyboard script
+[![SMK Trainer in action, from the first notes to the virtuoso rank](docs/smk-trainer-promo.gif)](docs/smk-trainer-promo.mp4)
 
-A Control Surface for Ableton Live:
+[Watch the 37-second video with sound](docs/smk-trainer-promo.mp4) · Russian titles
 
-- encoders K1-K8 turn the eight main parameters of the selected device: the set comes from Ableton's own table, and for devices it lacks (Drift, Delay, Chorus-Ensemble, Auto Filter, Redux, Limiter and others) from the `EXTRA_BANKS` table in the script;
-- faders 1-4 set the volume of tracks 1-4;
-- the 16 pads play the 16 visible pads of a Drum Rack;
-- the keys and the Mod wheel are moved to MIDI channel 4, where Pitch already is, so the keys track listens to one channel and the pads (channel 9) go to their own track.
+<details>
+<summary>Explore the course and Free Play</summary>
 
-The controller and note numbers were measured on one keyboard. Another unit or firmware may differ; they are all constants at the top of [SMK37.py](ableton/SMK37/SMK37.py).
+### Keys and rhythm
 
-## The trainer
+Short levels introduce a skill in 5–15 lessons. Longer levels develop it over 40 lessons. Practise intervals, inversions, bass and chords, scales, the circle of fifths, chromatic lines and polyphony. The trainer recognises 29 chord types. **Drills** gives you a fresh task each time you repeat one of its 14 lessons.
 
-A Max for Live device (a MIDI effect) that goes on the keys track. It needs Ableton Live Suite, or Max for Live bought separately.
+In **Melodies**, learn *Ode to Joy*, *Jingle Bells*, *In the Hall of the Mountain King*, *Für Elise* and the folk song *Korobeiniki* phrase by phrase. **Listen** plays the tune. The ribbon shows note lengths and a bar marks the next key.
 
-- **One path** links the 42 levels. Playing alternates with sound design and with lessons in Ableton itself. The `PATH` list sets the order. [smk_trainer.js](trainer/smk_trainer.js)
-- **Short levels** introduce a subject in 5 to 15 lessons; **long ones** drill one skill in 40: notes, black keys, intervals, chords, progressions, inversions, bass with a chord, two hands, keys, seventh chords, scales, beats, synth knobs, effects, genre tempos, Live's synths, the sequencer, composition, the methods of four artists, rare chords, chromatics, polyphony.
-- **Live's synths**: Analog, Operator, Wavetable, Meld, Electric, Collision, Tension and Simpler, then one sound on different synths and layers of two and three instruments in a Rack.
-- **The sequencer**: clip and grid, pitch, length and force of notes, syncopation, triplets and quantisation, bass, chords and melody drawn with the mouse, variations, Live 12 generators, scenes, recording a loop in layers and step by step. The trainer reads the notes of the open clip.
-- **Composition**: parts of a track as scenes, recording scenes to the arrangement, locators, the loop, cutting and inserting time, build-ups and drops, transitions, the form of house, techno, trap, drum and bass and lo-fi, checking the length, saving and exporting.
-- **As the masters do**: 40 lessons on the sound and composition of Globular, Soulacybin, Symbolico and The Algorithm. The lesson texts hold only what the artists or their labels have said themselves; where nothing about their instruments could be found, the lesson teaches the methods of the genre and says so.
-- **Rare chords, chromatics, polyphony**: three courses of 40 lessons. The trainer recognises 29 kinds of chord and names them by the lowest note.
-- **Free play**: not a lesson but a place for your own music. Pick one of 67 styles and one of 18 moods (modes). The circle and the keys show the notes of the chord that sounds now, the rest of the scale, the colour note of the mode and what is outside it. Every style has its own scenery and its own pair of dancers with a dance of their own: 134 characters and 67 dances. They dance on the beat: of Ableton's song while it plays, otherwise of the pulse the player keeps, otherwise at the tempo of the style.
-- **The coach of free play**: 27 tasks one after another, in the mode and from the tonic on the circle: find the tonic, play the chord notes, a scale up and down, hold the rhythm, repeat a motif, end a phrase on the tonic, thirds, three chords of the mode, a melody over a chord, a cadence, and on up to the ranks.
-- **Advice for the moment**: two columns under the keys. On the right the coach's task, always in sight. On the left one piece of advice, the one that is needed now: about the playing while the keys sound (notes outside the mode, a stumbling rhythm, a melody that circles on two notes, the same chord again, no left hand), about the track while they rest (the sound of a part, the next step, the stage, the form of the track). It freezes under the cursor so it can be read.
-- **The verdict**: a gauge of seven stretches under the stage: noise, silence, dance, fire, cosmos and two ranks above it, virtuoso and legend. The ranks are given only for playing that is steady, varied, wide, rich in chords, two-handed, fast and clean at once. Random strokes without rhythm sink into cacophony even when every note is in the scale.
-- **Copies on several tracks** act as one trainer: the lesson, the step, the style and the points are shared, and notes played into any track with a copy are shown and judged by the copy on the screen. Pads on a drum track count for their rhythm in free play.
-- **A look at the project**: in free play the trainer reads the Live Set (devices, track names, clip notes, scenes, the arrangement, the tempo) and says what the track lacks by the measure of the chosen style.
-- **Drills**: 14 lessons that give a new task of the same kind on every run.
-- **Melodies**: whole tunes, taken note by note at your own speed: the tune of Tetris (the Russian folk song Korobeiniki), Ode to Joy, Jingle Bells, In the Hall of the Mountain King, Für Elise. Each comes phrase by phrase and then in full. A ribbon above the keys shows how long every note is, the key after the current one is marked, and the LISTEN button plays the tune. The keys need not be let go between the notes, and evenness is judged by the lengths the notes should have. Only tunes that are in the public domain are built in.
-- **Your own melody**: put a MIDI clip of any tune on the trainer's track (a MIDI file dragged into Ableton becomes one). The trainer reads it, keeps the upper voice and cuts it into lessons of four bars, up to eight parts and the whole clip.
-- **Song study** opens from the course or Free Play at any score. Use the arrows to browse 13 songs and **Back** to return. Tetris includes the folk tune *Korobeiniki*. The other cards play the melody from your personal MIDI library, or from a matching clip selected in Live. The catalogue includes Mario, DOOM, Duke Nukem 3D, The Prodigy, Space, Jean-Michel Jarre, Vangelis and Eduard Artemyev’s theme from *Siberiade*. [Choose a song or set up a local library](INSTALL.en.md#choosing-a-composition)
-- **Synths, effects, drums on the pads, Ableton methods, genres**: filter, envelope, oscillators and LFO on Drift; Reverb, Delay, Auto Filter, Saturator, EQ Eight, Compressor, sends and returns; rock, house, hip-hop, trap and breakbeat on the pads; templates, Capture MIDI, automation, Racks and macros, sidechain, export; a "passport" and a beat for fifteen genres.
-- **Missions in Ableton**: the trainer sees what has been done through the Live API: which device is on the track, which way a knob was turned, what the tempo is. If a check fails, the step can be confirmed with the "Done" button.
-- **Points** for a lesson, for playing without mistakes and for an even rhythm. They are saved in a file next to the device and open new levels.
-- **Two languages**: Russian and English. The lessons, the tips, the coach and every label are translated; the language is chosen on the panel and kept in the save file. The texts live in [trainer/lang](trainer/lang) and are packed into `lang_en.js` by `make_lang.py`.
-- **The stage** answers the playing: music that holds together starts the dancing, the fireworks and "cosmos", cacophony calls a thunderstorm.
+### Sound and composition
 
-The trainer checks the notes and the order of the strokes. It does not check whether a stroke lands on the beat; it measures how even the time between steps is.
+- Build sounds with Drift, Analog, Operator, Wavetable, Meld, Electric, Collision, Tension and Simpler. Layer instruments in a Rack and try effects, sends, sidechain and automation.
+- Use the piano roll, quantisation, Live 12 generators, loops and scenes. Learn how to build transitions, record an arrangement and export your song.
+- Try 15 genre lessons and drum patterns. **Masters at work** explores the music of Globular, Soulacybin, Symbolico and The Algorithm in 40 lessons.
+- Live API checks track devices, controls, tempo and the notes of the open clip. Press **Done** if a completed step has not registered.
 
-### How the code is built
+### Free Play
 
-Everything is drawn with filled rectangles in a fixed palette, the text included, so the picture can be rendered outside Max too.
+Click the chord wheel to hear a chord. Colours on the wheel and keyboard distinguish chord tones, scale notes and notes outside the mode. The coach can ask for a motif, a cadence or a melody over a chord. Hover over a tip to keep it on screen.
 
-| File | Purpose |
-|---|---|
-| [smk_trainer.js](trainer/smk_trainer.js) | Logic, lessons and drawing. Runs in a `jsui` object, ES5 only |
-| [lang_en.js](trainer/lang_en.js), [lang_en_rules.js](trainer/lang_en_rules.js) | English: the table of texts (made by `lang/make_lang.py`) and the rules for lines built from pieces |
-| [lang](trainer/lang) | The Russian texts and their English, the brief for translators, the checks |
-| [sprites_data.js](trainer/sprites_data.js) | Animation frames, generated |
-| [export_sprites.mjs](trainer/export_sprites.mjs) | Bakes the frames from pixelfx effects |
-| [build.py](trainer/build.py) | Builds `SMK Trainer.amxd` from Ableton's factory template |
-| [test_trainer.js](trainer/test_trainer.js) | Plays every lesson without Ableton and checks knob names against the table |
-| [live_parameters.py](trainer/live_parameters.py) | Reads the knob names of every device from the installed Ableton into `live_parameters.json` |
-| [preview.mjs](trainer/preview.mjs) | Renders states of the trainer to PNG without Ableton |
+Each style has its own stage and pair of dancers. They follow Live’s beat, your pulse or the style tempo. A steady run builds a combo. The highest ranks, Virtuoso and Legend, reward variety, accuracy and rhythm.
 
-### Commands
+</details>
 
-Check the logic:
+## Optional M-Vave SMK-37 Elite kit
 
-```bash
+[Download smk37-kit-0.14.0.zip](https://github.com/yukurguz/void-to-rockstar/releases/download/v0.14.0/smk37-kit-0.14.0.zip) if you also want the SMK-37 controls or Windows Bluetooth bridge. It includes the same SMK Trainer files. [Kit setup](INSTALL.en.md#optional-smk-37-kit)
+
+- The [SMK37 Control Surface](ableton/SMK37) maps K1–K8 to the selected device, four faders to tracks 1–4 and 16 pads to Drum Rack. Only this setup uses **Ch. 4** for keys and wheels and **Ch. 9** for pads. The [mapping](ableton/SMK37/SMK37.py) comes from a Movetone unit and can vary with firmware.
+- The [Windows bridge](bridge) checks the loopMIDI port, MIDIberry and incoming notes. Follow the [Bluetooth guide](SMK-37-Bluetooth-MIDI.en.md) for wireless use. USB works without the bridge.
+
+## Development
+
+[trainer/smk_trainer.js](trainer/smk_trainer.js) contains the lesson path, scoring and pixel graphics for Max’s `jsui` object (ES5). [build.py](trainer/build.py) bundles it with [MIDI import](trainer/midi_import.js), [sprite frames](trainer/sprites_data.js), [English strings](trainer/lang_en.js) and [translation rules](trainer/lang_en_rules.js). See [translations](trainer/lang), [sprite generation](trainer/export_sprites.mjs) and [Live device parameters](trainer/live_parameters.py).
+
+Run the [lesson tests](trainer/test_trainer.js) in both languages and [render a preview](trainer/preview.mjs) with Node.js from the repository root in PowerShell.
+
+```powershell
 node trainer/test_trainer.js
-```
-
-The same with the English screen: it also lists every line that has no English or does not fit its place:
-
-```bash
-SMK_LANG=en node trainer/test_trainer.js
-```
-
-Build the device into Ableton's User Library (an open device reloads itself):
-
-```bash
-py trainer/build.py
-```
-
-Render a preview, scale 2:
-
-```bash
+$env:SMK_LANG = 'en'
+node trainer/test_trainer.js
+Remove-Item -LiteralPath Env:SMK_LANG
 node trainer/preview.mjs preview.png 2
 ```
 
-Pack a release archive into `dist/`:
+The Windows build uses Python and the installed Live **Max MIDI Effect** template. The first command installs the device in your User Library. The second packages both ZIPs in `dist/`.
 
-```bash
-py release.py 0.13.0
+```powershell
+py trainer/build.py
+py release.py 0.14.0
 ```
 
-The self-check in a real Ableton and the remaining details are described in [README.ru.md](README.ru.md).
+For an in-Live diagnostic, see [the probe instructions](README.ru.md#проверка-в-live) in Russian.
 
-## Licence
+## Licence and credits
 
-The kit is under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): installing it, playing, changing the code and building noncommercial projects on it is free. Any use for revenue needs a separate licence from the author for a share of that revenue: see [COMMERCIAL.md](COMMERCIAL.md).
-
-## Third-party code and material
-
-The animations of characters and effects are baked from the [pixelfx](https://github.com/patch-gg/pixelfx) library (MIT licence). Its text is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-MidiSuite, the keyboard maker's own program, is not part of the repository.
+The project uses [PolyForm Noncommercial 1.0.0](LICENSE.md). See [commercial licensing](COMMERCIAL.md) for revenue-generating use. Animation frames use [pixelfx](https://github.com/patch-gg/pixelfx) under the MIT licence. See [third-party notices](THIRD_PARTY_NOTICES.md). The manufacturer’s MidiSuite software is distributed separately.

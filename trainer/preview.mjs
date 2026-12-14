@@ -194,6 +194,33 @@ const scenes = [
     ["own melody: no clip to read yet", () => { open("ownmelody/0", false); ticks(4); }],
 ];
 
+// KEYBOARDS=1 SMK_LANG=en node trainer/preview.mjs docs/keyboard.png
+if (process.env.KEYBOARDS) {
+    scenes.length = 0;
+    scenes.push(
+        ["25 keys, chord held with a melody above", () => {
+            run("useKeyboard({low:48, high:72})");
+            open("hands/4", true);
+            press(run("keyboardVoicing(currentStep()).slice(0, -1)"));
+            setVibe(0.72, 14);
+        }],
+        ["88 keys, keyboard settings", () => {
+            release(run("held.slice()"));
+            run("onclick(BUTTONS.keyboard[0]+2, 160); keyboardClick(presetRect(10)[0]+2, presetRect(10)[1]+2)");
+        }],
+        ["88 keys, free play", () => {
+            run("keyboardClick(KEYBOARD_CONTROLS.apply[0]+2, KEYBOARD_CONTROLS.apply[1]+2)");
+            jam("lofi", 2);
+            press([53, 57, 60]);
+            ticks(6);
+            press([74]);
+            ticks(2);
+            // Sample Live Set for the project strip, as in the other offline previews.
+            run("project = { api: true, tempo: 84, has: { drums: true, bass: true }, empty: { chords: true }, scenes: 4, arranged: 0 };");
+        }]
+    );
+}
+
 // DANCE=<style> in the environment shows the dance of that style instead:
 // one frame for every pose of it.
 if (process.env.DANCE) {

@@ -6,6 +6,7 @@ dist/
 
 # Personal MIDI library and files written by the installed trainer
 .personal-midi/
+smk_catalog/
 smk_compositions.json
 smk_compositions_path.txt
 smk_imported_midis.jsonl

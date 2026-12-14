@@ -657,6 +657,115 @@ function playLesson(t, id, withMistake) {
 
 // ---------------------------------------------------------------- the run
 
+// Keyboard layouts and learning must leave actual MIDI, scores and drum pads alone.
+{
+    const dev = createTrainer(true), sibling = createTrainer(true), b = dev.box;
+    const clickAt = (rect) => {
+        dev.time += 500;
+        b.onclick(rect[0] + 2, rect[1] + 2);
+        b.paint();
+    };
+    const control = (key) => clickAt(b.KEYBOARD_CONTROLS[key]);
+    const checkRange = (low, high) => {
+        check(b.LOW_NOTE === low && b.HIGH_NOTE === high, "wrong keyboard range " + b.LOW_NOTE + "-" + b.HIGH_NOTE);
+        let prev = b.KX - 1;
+        for (let pitch = low; pitch <= high; pitch++) {
+            const key = b.piano.keys[pitch], mark = b.keyMark(pitch);
+            check(key.x >= b.KX && key.x + key.w <= b.TEXT_RIGHT && key.centre > prev && key.centre === b.keyCentre(pitch),
+                "key outside the fixed panel or out of order " + pitch);
+            check(mark[0] >= key.x && mark[2] > 0 && mark[0] + mark[2] <= key.x + key.w, "bad key mark for " + pitch);
+            prev = key.centre;
+        }
+        for (let p = 0; p <= 127; p++) {
+            const folded = b.foldIntoRange(p);
+            check(folded >= low && folded <= high && folded % 12 === p % 12 && (p < low || p > high || p === folded),
+                "pitch class or in-range pitch changed " + p);
+        }
+    };
+    checkRange(48, 84);
+    check(b.KEYBOARD_PRESETS.map(p => p[0]).join() === "12,13,25,32,37,49,61,73,76,85,88,97", "missing keyboard sizes");
+    const pads = b.padRect(51).join();
+    b.progress.done["start/0"] = 105;
+    for (const [i, [size, low]] of b.KEYBOARD_PRESETS.entries()) {
+        dev.click("keyboard");
+        clickAt(b.presetRect(i));
+        control("apply");
+        checkRange(low, low + size - 1);
+        check(b.padRect(51).join() === pads && b.padRect(52) === null, "controller size changed the pads");
+        check(dev.run("layout('ВЕРСИЯ ' + VERSION).w + BUTTONS.keyboard[0] + BUTTONS.keyboard[2] <= PX + PW"), "keyboard covers version");
+    }
+    dev.click("keyboard");
+    control("learn");
+    dev.press([45, 54]);
+    dev.release([45, 54]);
+    control("apply");
+    check(b.keyboardMenu.learning && b.keyboardMenu.tooShort, "an incomplete octave was accepted");
+    dev.press([90]);
+    dev.release([90]);
+    dev.press([42]);
+    dev.release([42]);
+    check(b.keyboardMenu.learned && b.keyboardMenu.layout.low === 42 && b.keyboardMenu.layout.high === 90, "reversed black-key endpoints");
+    control("cancel");
+    checkRange(12, 108);
+    dev.click("keyboard");
+    control("learn");
+    dev.press([42, 90]);
+    dev.release([42, 90]);
+    control("apply");
+    checkRange(42, 90);
+    check(b.phase === "intro" && b.held.length === 0 && b.mistakes === 0 && b.progress.points === 105, "learning changed lesson state");
+    const restored = createTrainer(true);
+    check(restored.run("LOW_NOTE === 42 && HIGH_NOTE === 90 && progress.done['start/0'] === 105"), "saved range or score lost");
+    sibling.run("saveProgress()");
+    check(sibling.run("LOW_NOTE === 42 && HIGH_NOTE === 90"), "a stale copy overwrote the learned keyboard");
+    dev.click("keyboard");
+    clickAt(b.KEYBOARD_CONTROLS.shifts[0]);
+    clickAt(b.KEYBOARD_CONTROLS.shifts[2]);
+    control("apply");
+    checkRange(31, 79);
+    restored.run("followOthers()");
+    check(restored.run("LOW_NOTE === 31 && HIGH_NOTE === 79"), "copies did not share the range");
+    dev.click("keyboard");
+    control("learn");
+    dev.press([0, 127]);
+    dev.release([0, 127]);
+    for (const shift of b.KEYBOARD_CONTROLS.shifts) clickAt(shift);
+    control("apply");
+    checkRange(0, 127);
+    for (const bad of [{low: 12, high: 16}, {low: -1, high: 88}, {low: 1.5, high: 73}, {low: 0, high: 128}, null]) {
+        b.useKeyboard(bad);
+        checkRange(0, 127);
+    }
+    b.useKeyboard({low: 48, high: 72});
+    for (const step of [b.chordStep("Am", true), b.holdStep("Am", "E", false, true), b.holdStep("C", "G", true, true), b.noteStep("B3+B4")]) {
+        const original = step.show.join();
+        b.held = b.keyboardVoicing(step).slice().sort((a, b2) => a - b2);
+        check(b.held[0] >= 48 && b.held[b.held.length - 1] <= 72 && b.matchStep(step) === 1 && step.show.join() === original,
+            "compact voicing unplayable or changed playback " + original);
+    }
+    b.held = [];
+    b.useKeyboard({low: 60, high: 72});
+    check(b.keyboardVoicing(b.noteStep("G4+D5")) === null, "an impossible interval was shown upside down");
+    dev.click("free");
+    b.useKeyboard({low: 48, high: 72});
+    dev.run("jam.tonic = 9; jam.mood = 0; progress.coach = COACH.map(function(c){return c[0];}).indexOf('bass'); coachReset();");
+    const goal = b.coachTargets(), task = b.progress.coach;
+    check(goal.length >= 3 && goal.every(p => p >= 48 && p <= 72), "coach bass keys off the short keyboard");
+    dev.press(goal);
+    dev.ticks(1);
+    check(b.progress.coach > task, "coach rejected its own compact bass shape");
+    dev.release(goal);
+    dev.click("free");
+    dev.click("compositions");
+    dev.click("keyboard");
+    const zoom = b.ribbonZoom;
+    b.onwheel(b.INTRO_RIBBON[0]+5, b.INTRO_RIBBON[1]+5, 0, 1);
+    check(b.ribbonZoom === zoom, "settings scrolled the ribbon underneath");
+    control("cancel");
+    check(b.inCompositions() && !b.keyboardMenu && !dev.astray, "keyboard setup did not return to a clean layout " + dev.astray);
+    for (const name of Object.keys(files)) delete files[name];
+}
+
 const trainer = createTrainer(true);
 const run = trainer.run;
 
@@ -3130,6 +3239,67 @@ check(externalReload.run("current.imported && canListen() && steps.length === 25
     "the multi-chunk personal library record could not be played after reopening");
 check(!importing.astray && !reloadedImport.astray && !externalImport.astray,
     "the import screen or the reopened personal card drew outside the device bounds");
+
+// An indexed library lives beside the active private JSON. Only the selected
+// MIDI is read, so a thousand entries can be browsed without parsing them all.
+const bankDir = "C:/private music/smk_catalog/";
+const bankRows = Array.from({ length: 1014 }, (_, n) => ({
+    id: "entry-" + n, category: "Этюды", categoryEn: "Studies",
+    artist: "Author " + n % 17, name: "Study " + n, aliases: n === 1013 ? "Север" : ""
+}));
+const bankTarget = bankRows[1013];
+bankTarget.alsoIn = { category: "Игры", categoryEn: "Games", artist: "Arcade" };
+bankRows[0].alsoIn = { category: "Игры", artist: {} };
+bankRows[1].alsoIn = { category: "Этюды", categoryEn: "Studies", artist: "Author 1" };
+files[bankDir + "index.json"] = JSON.stringify(bankRows.concat([null, bankTarget,
+    { ...bankTarget, id: "../outside" }, { ...bankTarget, id: "bad", artist: {} }]));
+files[bankDir + bankTarget.id + ".mid"] = smf1;
+const indexed = createTrainer(false);
+indexed.click("compositions");
+check(indexed.run("COMPOSITIONS.length === 1028 && COMPOSITIONS[1027].imported && " +
+    "COMPOSITIONS.every(function (s, i) { return s.index === i && (!s.catalog || !s.data); })"),
+    "catalog entries, malformed rows or the existing import were counted incorrectly");
+indexed.click("catalog");
+indexed.run("catalogMenu.category = lang === 'en' ? 'GAMES' : 'ИГРЫ'; " +
+    "catalogMenu.artist = 'ARCADE'; catalogMenu.query = 'СЕВЕР'; filterCatalog(false);");
+check(indexed.run("catalogMenu.columns[1].items.length === 1 && catalogMenu.columns[1].items[0].count === 1 && " +
+    "catalogMenu.columns[2].items.length === 1 && catalogMenu.columns[2].items[0].item === COMPOSITIONS[1026]"),
+    "secondary listing did not resolve to the existing card under the alternate section and artist");
+indexed.run("catalogMenu.category = lang === 'en' ? 'STUDIES' : 'ЭТЮДЫ'; filterCatalog(false);");
+check(indexed.run("!catalogMenu.columns[2].items.length && catalogMenu.columns[1].total === 1014"),
+    "secondary artist leaked into the original section or a repeated listing was counted twice");
+indexed.run("catalogMenu.category = catalogMenu.artist = ''; catalogMenu.query = 'ARCADE'; filterCatalog(false);");
+check(indexed.run("catalogMenu.columns[2].items.length === 1 && catalogMenu.columns[0].items[1].count === 1014"),
+    "search by alternate artist lost a song or duplicated it");
+indexed.run("catalogMenu.query = 'СЕВЕР STUDY'; filterCatalog(false);");
+indexed.box.paint();
+check(indexed.run("catalogMenu.columns[2].items.length === 1 && !catalogMenu.columns[2].items[0].item.data"),
+    "mixed-language catalog search failed or opened the file too early");
+indexed.time += 500;
+indexed.run("onclick(catalogMenu.columns[2].x + 6, CATALOG_TOP + 3)");
+indexed.box.paint();
+check(indexed.run("!catalogMenu && current.id === 'catalog/entry-1013' && current.tempo === 80 && canListen()")
+    && tuneOf(indexed).map((s) => s.pitch).join() === "72,76", "catalog selection lost the MIDI or tempo");
+indexed.click("restart");
+playOut([indexed]);
+check(noteOns(indexed) === "72 76" && noteOffs(indexed) === "72 76", "catalog preview lost notes");
+indexed.click("compositions");
+files[bankDir + "index.json"] = JSON.stringify([bankTarget, bankRows[0]]);
+indexed.click("compositions");
+check(indexed.run("current.id === 'catalog/entry-1013' && current.index === 13 && COMPOSITIONS.length === 16"),
+    "reordering the index lost the last song, duplicated songs or lost a personal import");
+indexed.click("next");
+check(indexed.run("!canListen() && steps.length === 0"), "a missing catalog file played the previous melody");
+files[bankDir + "entry-0.mid"] = smf0;
+indexed.click("main");
+check(indexed.run("steps.length === 2 && current.tempo === 100"), "a repaired file could not be reopened");
+indexed.click("next");
+check(indexed.run("current.imported && current.index === 15 && steps.length === 2505") && !indexed.astray,
+    "a catalog update broke navigation to the native import or drew outside the panel");
+indexed.run("for (var n = 0; n < 1700; n++) { progress.done['catalog/large-test-' + n] = 10; " +
+    "progress.reps['catalog/large-test-' + n] = 2; } saveProgress()");
+check(indexed.run("readProgress().reps['catalog/large-test-1699'] === 2"),
+    "a library with over 60 KB of progress did not survive the save/load cycle");
 wipeDisk();
 Object.assign(files, diskBeforeSongs);
 

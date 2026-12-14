@@ -22,7 +22,7 @@ mgraphics.autofill = 0;
 
 // Shown in the corner of the panel, so it is plain which trainer Ableton has
 // loaded. release.py refuses to pack a release under any other number.
-var VERSION = "0.13.0";
+var VERSION = "0.14.0";
 
 var W = 986;      // wheel, keyboard, panel and stage side by side: see the geometry below
 var H = 169;
@@ -188,6 +188,11 @@ var GLYPH_SOURCE = {
     "8": ".###.|#...#|#...#|.###.|#...#|#...#|.###.",
     "9": ".###.|#...#|#...#|.####|....#|....#|.###.",
     ".": ".|.|.|.|.|.|#",
+    "·": "..|..|..|##|##|..|..",
+    "&": ".##..|#..#.|#.#..|.#...|#.#.#|#..#.|.##.#",
+    "\"": "#.#|#.#|#.#|...|...|...|...",
+    "~": ".....|.....|.#...|#.#.#|...#.|.....|.....",
+    "…": ".....|.....|.....|.....|.....|.....|#.#.#",
     ",": "..|..|..|..|..|.#|#.",
     "'": ".#|.#|#.|..|..|..|..",
     ":": ".|.|#|.|.|#|.",
@@ -1309,6 +1314,18 @@ function drillTempos() {
 
 // Gives a training lesson its next exercise.
 function renew(item) {
+    if (item.catalog && !item.data) {
+        try {
+            var score = readMidiScore(item.midiPath);
+            item.data = score.data;
+            item.tempo = score.tempo;
+            item.hint = caps(COMPOSITION_PLAY);
+        } catch (error) {
+            item.hint = "НЕ УДАЛОСЬ ПРОЧИТАТЬ MIDI";
+            midiImportMessage = item.hint;
+        }
+        return;
+    }
     if (item.clipPart !== undefined) {
         var local = item.song && compositionLibrary[item.song];
         // A tune out of the player's own clip is read anew every time the
@@ -2388,7 +2405,7 @@ function readCompositionLibrary() {
     try {
         var saved = JSON.parse(readCompositionText(localCompositionPath() || savePath("smk_compositions.json")));
         var library = {};
-        for (var i = 0; i < COMPOSITIONS.length; i++) {
+        for (var i = 0; i < firstImportedComposition; i++) {
             var id = COMPOSITIONS[i].song;
             var tune = saved && saved[id];
             if (tune && tune.notes instanceof Array && tune.notes.length && tune.tempo >= 20 && tune.tempo <= 999) {
@@ -2479,11 +2496,82 @@ function selectedCompositionNotes(names) {
 var firstImportedComposition = COMPOSITIONS.length;
 var unsavedMidiImports = {};
 
-function importedMidiPath() {
+function compositionFile(name) {
     var library = localCompositionPath();
     var slash = Math.max(library.lastIndexOf("/"), library.lastIndexOf("\\"));
-    return slash >= 0 ? library.substring(0, slash + 1) + "smk_imported_midis.jsonl"
-                      : savePath("smk_imported_midis.jsonl");
+    return slash >= 0 ? library.substring(0, slash + 1) + name : savePath(name);
+}
+
+function importedMidiPath() {
+    return compositionFile("smk_imported_midis.jsonl");
+}
+
+// A soundtrack can also be listed under its game without a second score or ID.
+function extraCatalogListing(value) {
+    if (!value || typeof value.category !== "string" || !value.category.trim()
+            || typeof value.artist !== "string" || !value.artist.trim()) {
+        return null;
+    }
+    return { category: value.category.trim(), artist: value.artist.trim(),
+        categoryEn: typeof value.categoryEn === "string" ? value.categoryEn.trim() : "",
+        artistEn: typeof value.artistEn === "string" ? value.artistEn.trim() : "" };
+}
+
+// Keep the index small. Read the selected MIDI through the same parser as
+// the file chooser, never thousands of scores on device start or in paint().
+function loadSongCatalog() {
+    var dir = compositionFile("smk_catalog/");
+    var records;
+    try {
+        records = JSON.parse(readCompositionText(dir && dir + "index.json") || "[]");
+    } catch (error) {
+        return;  // keep the current menu if an update was interrupted
+    }
+    if (!(records instanceof Array)) {
+        return;
+    }
+    var last = COMPOSITIONS[lastComposition].id;
+    var imports = COMPOSITIONS.slice(firstImportedComposition).filter(function (item) { return item.imported; });
+    COMPOSITIONS.length = firstImportedComposition;
+    var seen = {};
+    for (var i = 0; i < records.length; i++) {
+        var row = records[i];
+        if (!row || typeof row.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,79}$/.test(row.id)
+                || typeof row.name !== "string" || !row.name.trim()
+                || typeof row.artist !== "string" || !row.artist.trim()
+                || typeof row.category !== "string" || !row.category.trim()) {
+            continue;
+        }
+        var id = "catalog/" + row.id;
+        if (seen[id]) {
+            continue;
+        }
+        seen[id] = true;
+        COMPOSITIONS.push(lesson(row.artist + " · " + row.name, "melody", "", caps(COMPOSITION_WHY), {
+            catalog: true, song: id, id: id, group: -1, index: COMPOSITIONS.length,
+            name: row.name, artist: row.artist, category: row.category,
+            alsoIn: extraCatalogListing(row.alsoIn),
+            aliases: typeof row.aliases === "string" ? row.aliases : "",
+            study: typeof row.study === "string" ? row.study : "",
+            studyEn: typeof row.studyEn === "string" ? row.studyEn : "",
+            nameEn: typeof row.nameEn === "string" ? row.nameEn : "",
+            artistEn: typeof row.artistEn === "string" ? row.artistEn : "",
+            categoryEn: typeof row.categoryEn === "string" ? row.categoryEn : "",
+            midiPath: dir + row.id + ".mid", rhythm: CLIP_UNIT, tempo: 100,
+            hint: caps(COMPOSITION_PLAY), pts: 120, task: caps(TUNE_TASK)
+        }));
+    }
+    for (var j = 0; j < imports.length; j++) {
+        imports[j].index = COMPOSITIONS.length;
+        COMPOSITIONS.push(imports[j]);
+    }
+    lastComposition = 0;
+    for (var k = 0; k < COMPOSITIONS.length; k++) {
+        if (COMPOSITIONS[k].id === last) {
+            lastComposition = k;
+            break;
+        }
+    }
 }
 
 function addImportedMidi(record) {
@@ -2564,13 +2652,9 @@ function rememberImportedMidi(record) {
     }
 }
 
-// Explicitly selected files only. All import happens inside Max on this machine.
-function import_midi(path) {
-    if (!inCompositions() || !path) {
-        return;
-    }
+// A local catalog entry or a file picked with the native chooser.
+function readMidiScore(path) {
     var file;
-    var record;
     try {
         if (!/\.midi?$/i.test(path)) {
             throw new Error("Not a MIDI filename");
@@ -2590,6 +2674,25 @@ function import_midi(path) {
             }
         }
         var tune = parseMidiFile(bytes);
+        var data = tuneData(upperVoice(tune.notes), 0, Math.round(tune.durationBeats * CLIP_UNIT));
+        if (!data) {
+            throw new Error("MIDI file has no notes to play");
+        }
+        return { tempo: Math.max(20, Math.min(999, tune.tempo)), data: data };
+    } finally {
+        if (file && file.isopen) {
+            file.close();
+        }
+    }
+}
+
+function import_midi(path) {
+    if (!inCompositions() || !path) {
+        return;
+    }
+    var record;
+    try {
+        var score = readMidiScore(path);
         var name = caps(path.replace(/^.*[\\/]/, "").replace(/\.midi?$/i, ""));
         var fingerprint = 0;
         var alternate = 5381;
@@ -2598,19 +2701,11 @@ function import_midi(path) {
             alternate = (alternate * 33 ^ path.charCodeAt(j)) >>> 0;
         }
         record = { id: "imported/" + fingerprint + "-" + alternate, name: name,
-                   tempo: Math.max(20, Math.min(999, tune.tempo)),
-                   data: tuneData(upperVoice(tune.notes), 0, Math.round(tune.durationBeats * CLIP_UNIT)) };
-        if (!record.data) {
-            throw new Error("MIDI file has no notes to play");
-        }
+                   tempo: score.tempo, data: score.data };
     } catch (error) {
         midiImportMessage = "НЕ УДАЛОСЬ ПРОЧИТАТЬ MIDI";
         mgraphics.redraw();
         return;
-    } finally {
-        if (file && file.isopen) {
-            file.close();
-        }
     }
     var item = addImportedMidi(record);
     selectLesson(item);
@@ -5253,6 +5348,7 @@ function toggleCompositions() {
     } else {
         compositionReturn = current;
         compositionLibrary = readCompositionLibrary();
+        loadSongCatalog();
         loadImportedMidis();
         selectLesson(COMPOSITIONS[lastComposition]);
     }
@@ -5771,17 +5867,8 @@ function savePath(name) {
 
 function readProgress() {
     try {
-        var path = savePath();
-        if (path === "") {
-            return null;
-        }
-        var file = new File(path, "read");
-        if (!file.isopen) {
-            return null;
-        }
-        var text = file.readstring(60000);
-        file.close();
-        var data = JSON.parse(text);
+        // A large collection plus course scores can exceed one Max read.
+        var data = JSON.parse(readCompositionText(savePath()) || "null");
         if (!data || typeof data.points !== "number" || !data.done) {
             return null;
         }
@@ -5870,11 +5957,14 @@ var lastDiskStamp = 0;  // the mark of the latest save found in the file
 
 // Takes over what another trainer (say, the one on the drum track) has
 // earned in the meantime.
-function mergeDisk() {
+function mergeDisk(keepKeyboard) {
     var disk = readProgress();
     progress.reps = progress.reps || {};
     if (disk) {
         lastDiskStamp = disk.stamp || 0;
+        if (!keepKeyboard) {
+            useKeyboard(disk.keyboard);
+        }
         if (disk.fines > (progress.fines || 0)) {
             progress.fines = disk.fines;
         }
@@ -5901,14 +5991,17 @@ function mergeDisk() {
 
 // The file is read again before every save and merged, so a second trainer
 // on another track does not wipe out what this one has earned.
-function saveProgress() {
+function saveProgress(keyboard) {
     recount();
+    if (keyboard) {
+        useKeyboard(keyboard);
+    }
     try {
         var path = savePath();
         if (path === "") {
             return;
         }
-        mergeDisk();
+        mergeDisk(!!keyboard);
         // Who wrote this and how far into the lesson they were: the other
         // copies of the trainer follow the one that was used last.
         progress.lang = lang;
@@ -5923,7 +6016,10 @@ function saveProgress() {
             return;
         }
         file.eof = 0;
-        file.writestring(JSON.stringify(progress));
+        var text = JSON.stringify(progress);
+        for (var i = 0; i < text.length; i += 12000) {
+            file.writestring(text.substring(i, i + 12000));
+        }
         file.close();
     } catch (error) {
         post("SMK Trainer: could not save progress\n");
@@ -7047,6 +7143,7 @@ function currentStep() {
 }
 
 function selectLesson(item) {
+    catalogMenu = null;
     if (tunePlay) {
         logTune("tune cut by a lesson", tunePlay.shown, 0);
         stopPreview();
@@ -7992,14 +8089,11 @@ var CELL = 2;        // the wheel is drawn in 2x2 pixel blocks
 
 var KX = 180;        // keyboard left edge
 var KY = 48;
-var KEY_W = 22;
 var KEY_H = 58;
-var BLACK_W = 14;
 var BLACK_H = 35;
-var LOW_NOTE = 48;   // C3
-var OCTAVES = 3;
-var TEXT_RIGHT = KX + OCTAVES * 7 * KEY_W;
-var PAD_W = Math.floor(OCTAVES * 7 * KEY_W / 8);     // eight pads take the place of the keys
+var KEYBOARD_W = 462; // ribbon, pads and text keep their width at any key count
+var TEXT_RIGHT = KX + KEYBOARD_W;
+var PAD_W = Math.floor(KEYBOARD_W / 8);
 
 var PX = TEXT_RIGHT + 12;    // right panel
 var PW = 172;
@@ -8018,6 +8112,7 @@ var BUTTONS = {
     groupPrev: [PX, 4, 18, 14],
     groupNext: [PX + PW - 18, 4, 18, 14],
     compositions: [SX + SW + 6, SY, W - SX - SW - 11, SH],
+    catalog: [PX, 4, PW - 47, 14],
     importMidi: [PX, 21, PW, 12],
     loopFragment: [PX + PW - 43, 4, 43, 14],
     prev: [PX, 34, 18, 14],
@@ -8026,28 +8121,129 @@ var BUTTONS = {
     restart: [PX + 68, 74, 44, 17],
     free: [PX + 116, 74, 56, 17],
     langRu: [PX - 2, 157, 17, 11],
-    langEn: [PX + 16, 157, 17, 11]
+    langEn: [PX + 16, 157, 17, 11],
+    keyboard: [PX + 36, 157, 52, 12]
 };
 
 var WHITE_PCS = [0, 2, 4, 5, 7, 9, 11];
-var WHITE_INDEX = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]; // for black keys: the white key on the left
+// Inclusive MIDI endpoints. A 37-key controller has a high C as well as a low C.
+var LOW_NOTE = 48, HIGH_NOTE = 84;
+var KEYBOARD_PRESETS = [
+    [12, 60], [13, 60], [25, 48], [32, 53],
+    [37, 48], [49, 36], [61, 36], [73, 24],
+    [76, 28], [85, 24], [88, 21], [97, 12]
+];
+var keyboardMenu = null;
+var piano = pianoGeometry(LOW_NOTE, HIGH_NOTE, KX);
+
+function validKeyboard(low, high) {
+    return low === Math.floor(low) && high === Math.floor(high)
+        && low >= 0 && high <= 127 && high - low >= 11;
+}
+
+function useKeyboard(range) {
+    if (!range || !validKeyboard(range.low, range.high)) {
+        return;
+    }
+    if (LOW_NOTE !== range.low || HIGH_NOTE !== range.high) {
+        LOW_NOTE = range.low;
+        HIGH_NOTE = range.high;
+        piano = pianoGeometry(LOW_NOTE, HIGH_NOTE, KX);
+        notes = []; // old floating notes point at the previous key positions
+    }
+    progress.keyboard = { low: LOW_NOTE, high: HIGH_NOTE };
+}
+
+function isBlackKey(pitch) {
+    return WHITE_PCS.indexOf(pitch % 12) < 0;
+}
+
+// Round boundaries, so both ends stay inside the frame. A custom range
+// can start or end on a black key.
+function pianoGeometry(low, high, left) {
+    var i, whites = 0, keys = {};
+    for (i = low; i <= high; i++) {
+        if (!isBlackKey(i)) {
+            whites++;
+        }
+    }
+    var pos = isBlackKey(low) ? 0.5 : 0;
+    var unit = KEYBOARD_W / (pos + whites + (isBlackKey(high) ? 0.5 : 0));
+    var blackWidth = Math.round(unit * 0.63);
+    for (i = low; i <= high; i++) {
+        var black = isBlackKey(i);
+        var x = left + Math.round(pos * unit);
+        var width = blackWidth;
+        if (black) {
+            x -= Math.ceil(width / 2);
+        } else {
+            pos++;
+            width = left + Math.round(pos * unit) - x - 1;
+        }
+        keys[i] = { x: x, w: width, black: black, centre: x + Math.floor(width / 2) };
+    }
+    return { low: low, high: high, keys: keys };
+}
 
 function foldIntoRange(pitch) {
-    var top = LOW_NOTE + OCTAVES * 12 - 1;
     while (pitch < LOW_NOTE) {
         pitch += 12;
     }
-    while (pitch > top) {
+    while (pitch > HIGH_NOTE) {
         pitch -= 12;
     }
     return pitch;
 }
 
 function keyCentre(pitch) {
-    var octave = Math.floor((pitch - LOW_NOTE) / 12);
-    var pc = pitch % 12;
-    var white = octave * 7 + WHITE_INDEX[pc];
-    return WHITE_PCS.indexOf(pc) >= 0 ? KX + white * KEY_W + KEY_W / 2 - 1 : KX + (white + 1) * KEY_W;
+    return piano.keys[pitch].centre;
+}
+
+// Keep the written shape together when possible. Otherwise choose an
+// inversion the lesson will accept, keeping the moving hand on its own side.
+// This only affects guides. Playback and grading use the original notes.
+function keyboardVoicing(s) {
+    var pitches = s.show;
+    if (s.drums || !pitches.length) {
+        return pitches;
+    }
+    if (pitches.length === 1) {
+        return [foldIntoRange(pitches[0])];
+    }
+    var down = Math.ceil((LOW_NOTE - Math.min.apply(null, pitches)) / 12);
+    var up = Math.floor((HIGH_NOTE - Math.max.apply(null, pitches)) / 12);
+    if (down <= up) {
+        var shift = 12 * Math.max(down, Math.min(0, up));
+        return shift ? pitches.map(function (p) { return p + shift; }) : pitches;
+    }
+    function above(pc, first) {
+        return first + (pc - first % 12 + 12) % 12;
+    }
+    function below(pc, last) {
+        return last - (last % 12 - pc + 12) % 12;
+    }
+    var result = [];
+    if (s.hold) {
+        result = s.hold.map(function (pc) {
+            return s.under ? below(pc, HIGH_NOTE) : above(pc, LOW_NOTE);
+        });
+        result.push(s.under ? below(s.pcs[0], Math.min.apply(null, result) - 1)
+                            : above(s.pcs[0], Math.max.apply(null, result) + 1));
+    } else if (s.bass >= 0) {
+        var bass = above(s.bass, LOW_NOTE);
+        result.push(bass);
+        for (var i = 0; i < s.pcs.length; i++) {
+            if (s.pcs[i] !== s.bass) {
+                result.push(above(s.pcs[i], bass + 1));
+            }
+        }
+        if (result.length < s.minKeys) {
+            result.push(bass + 12);
+        }
+    } else {
+        return pitches.map(foldIntoRange);
+    }
+    return Math.min.apply(null, result) < LOW_NOTE || Math.max.apply(null, result) > HIGH_NOTE ? null : result;
 }
 
 function showsPads() {
@@ -8306,6 +8502,16 @@ function note(pitch, velocity) {
 // One key or pad. "pads": it was played into a track of drums. "foreign":
 // another copy of the trainer heard it and handed it over.
 function hear(pitch, velocity, pads, foreign) {
+    if (keyboardMenu) {
+        keyboardInput(pitch, velocity);
+        if (velocity > 0 || held.indexOf(pitch) < 0) {
+            return; // calibration must never start or grade a lesson
+        }
+        // Release a key that was already down before opening the settings.
+    }
+    if (catalogMenu && velocity > 0) {
+        return; // browsing the library must not start a lesson or count a mistake
+    }
     var index = held.indexOf(pitch);
     if (pads && !showsPads() && (foreign || inJam()) && index < 0) {
         // A pad of a drum track is not a key of the piano. Free play counts
@@ -8968,7 +9174,13 @@ var TURN_GUARD_MS = 150;
 function onclick(x, y) {
     busyAt = clock;
     var came = nowMs();
-    logClick("click", x, y, came, beginRibbonDrag(x, y) || act(x, y, came));
+    if (came - catalogClick.time < TURN_GUARD_MS && x === catalogClick.x && y === catalogClick.y) {
+        return; // a second report must not hit the ribbon or controls under the menu
+    }
+    if (keyboardMenu || inside(BUTTONS.keyboard, x, y) || catalogMenu || (inCompositions() && inside(BUTTONS.catalog, x, y))) {
+        catalogClick = { x: x, y: y, time: came };
+    }
+    logClick("click", x, y, came, (!keyboardMenu && !catalogMenu && beginRibbonDrag(x, y)) || act(x, y, came));
 }
 
 function ondblclick(x, y) {
@@ -8977,6 +9189,17 @@ function ondblclick(x, y) {
 
 // Zoom only the ribbon under the pointer. Keep the current note on its marker.
 function onwheel(x, y, scrollx, scrolly) {
+    if (keyboardMenu) {
+        return;
+    }
+    if (catalogMenu) {
+        var column = catalogColumnAt(x);
+        if (column && scrolly) {
+            turnCatalogPage(column, column.page + (scrolly > 0 ? -1 : 1));
+            mgraphics.redraw();
+        }
+        return;
+    }
     var area = ribbonArea();
     if (!area || !scrolly || ribbonDrag || !inside(area, x, y)) {
         return;
@@ -9076,6 +9299,27 @@ function actInJam(x, y) {
 
 // Does what a click at this place asks for; false if the click was not taken.
 function act(x, y, now) {
+    if (keyboardMenu || (!catalogMenu && inside(BUTTONS.keyboard, x, y))) {
+        if (keyboardMenu) {
+            keyboardClick(x, y);
+        } else {
+            stopPreview();
+            ribbonDrag = null;
+            keyboardMenu = { down: {} };
+            previewKeyboard(LOW_NOTE, HIGH_NOTE);
+        }
+        mgraphics.redraw();
+        return true;
+    }
+    if (catalogMenu || (inCompositions() && inside(BUTTONS.catalog, x, y))) {
+        if (catalogMenu) {
+            chooseCatalogEntry(x, y);
+        } else {
+            openCatalog();
+        }
+        mgraphics.redraw();
+        return true;
+    }
     var importClick = inCompositions() && inside(BUTTONS.importMidi, x, y);
     if (activeFragment && inside(BUTTONS.loopFragment, x, y)) {
         // Debounce only the toggle so that Play or Start can follow it immediately.
@@ -9324,6 +9568,7 @@ function startTicker() {
     var saved = readProgress();
     if (saved) {
         progress = saved;
+        useKeyboard(saved.keyboard);
         if (saved.lang === "en" || saved.lang === "ru") {
             setLanguage(saved.lang);
         }
@@ -9525,8 +9770,9 @@ function keyStates() {
         }
     }
     if (s) {
-        for (i = 0; i < s.show.length; i++) {
-            states[pads ? s.show[i] : foldIntoRange(s.show[i])] = SKY;
+        var guide = pads ? s.show : keyboardVoicing(s);
+        for (i = 0; guide && i < guide.length; i++) {
+            states[guide[i]] = SKY;
         }
     }
     for (i = 0; i < held.length; i++) {
@@ -9567,43 +9813,40 @@ function drawPads() {
     flush();
 }
 
+function drawPiano(layout, states) {
+    var pitch, key, state;
+    for (pitch = layout.low; pitch <= layout.high; pitch++) {
+        key = layout.keys[pitch];
+        if (!key.black) {
+            state = states[pitch];
+            px(key.x, KY, key.w, KEY_H - 3, state === undefined ? WHITE : state);
+            px(key.x, KY + KEY_H - 3, key.w, 3, state === undefined ? SILVER : STEEL);
+        }
+    }
+    flush();
+    for (pitch = layout.low; pitch <= layout.high; pitch++) {
+        key = layout.keys[pitch];
+        if (key.black) {
+            state = states[pitch];
+            px(key.x - 1, KY, 1, BLACK_H + 1, INK);
+            px(key.x + key.w, KY, 1, BLACK_H + 1, INK);
+            px(key.x, KY + BLACK_H, key.w, 1, INK);
+            px(key.x, KY, key.w, BLACK_H - 3, state === undefined ? NIGHT : state);
+            px(key.x, KY + BLACK_H - 3, key.w, 3, state === undefined ? STEEL : NIGHT);
+        } else if (key.w >= 7 || pitch % 12 === 0) {
+            label(NOTE_NAMES[pitch % 12], key.centre, KY + KEY_H - 13, 1, pitch % 12 === 0 ? NIGHT : SLATE, CENTER);
+        }
+    }
+    flush();
+}
+
 function drawKeyboard() {
     if (showsPads()) {
         drawPads();
         return;
     }
     var states = keyStates();
-    var octave, i, pitch, x, state;
-    for (octave = 0; octave < OCTAVES; octave++) {
-        for (i = 0; i < 7; i++) {
-            pitch = LOW_NOTE + octave * 12 + WHITE_PCS[i];
-            x = KX + (octave * 7 + i) * KEY_W;
-            state = states[pitch];
-            px(x, KY, KEY_W - 1, KEY_H - 3, state === undefined ? WHITE : state);
-            px(x, KY + KEY_H - 3, KEY_W - 1, 3, state === undefined ? SILVER : STEEL);
-        }
-    }
-    flush();
-    for (octave = 0; octave < OCTAVES; octave++) {
-        for (i = 0; i < 7; i++) {
-            x = KX + (octave * 7 + i) * KEY_W;
-            label(NOTE_NAMES[WHITE_PCS[i]], x + KEY_W / 2 - 1, KY + KEY_H - 13, 1, i === 0 ? NIGHT : SLATE, CENTER);
-        }
-        for (var pc = 0; pc < 12; pc++) {
-            if (WHITE_PCS.indexOf(pc) >= 0) {
-                continue;
-            }
-            pitch = LOW_NOTE + octave * 12 + pc;
-            x = KX + (octave * 7 + WHITE_INDEX[pc] + 1) * KEY_W - BLACK_W / 2 - 1;
-            state = states[pitch];
-            // a dark outline on three sides, drawn as strips so it never covers the key
-            px(x - 1, KY, 1, BLACK_H + 1, INK);
-            px(x + BLACK_W, KY, 1, BLACK_H + 1, INK);
-            px(x, KY + BLACK_H, BLACK_W, 1, INK);
-            px(x, KY, BLACK_W, BLACK_H - 3, state === undefined ? NIGHT : state);
-            px(x, KY + BLACK_H - 3, BLACK_W, 3, state === undefined ? STEEL : NIGHT);
-        }
-    }
+    drawPiano(piano, states);
     if (inJam()) {
         markKeys(states);
     }
@@ -9700,19 +9943,16 @@ function drawFragmentBracket(x, top, height, arm, end) {
 // Where the mark of a key goes: a small bar under the black keys for a white
 // key, near the lower end for a black one.
 function keyMark(pitch) {
-    var octave = Math.floor((pitch - LOW_NOTE) / 12);
-    var pc = pitch % 12;
-    if (WHITE_PCS.indexOf(pc) >= 0) {
-        return [KX + (octave * 7 + WHITE_PCS.indexOf(pc)) * KEY_W + 4, KY + 38, KEY_W - 9, 4];
-    }
-    return [KX + (octave * 7 + WHITE_INDEX[pc] + 1) * KEY_W - BLACK_W / 2 + 1, KY + BLACK_H - 10, BLACK_W - 4, 4];
+    var key = piano.keys[pitch];
+    var inset = Math.max(1, Math.round(key.w * 0.19));
+    return [key.x + inset, KY + (key.black ? BLACK_H - 10 : 38), key.w - 2 * inset, 4];
 }
 
 // Free play marks every key by how well its note suits the melody, and makes
 // the notes worth going to next stand out.
 function markKeys(states) {
     var mark, pitch;
-    for (pitch = LOW_NOTE; pitch < LOW_NOTE + OCTAVES * 12; pitch++) {
+    for (pitch = LOW_NOTE; pitch <= HIGH_NOTE; pitch++) {
         var tier = noteTier(pitch % 12, jamView.harmony);
         if (tier > 0 && states[pitch] === undefined) {
             mark = keyMark(pitch);
@@ -9750,14 +9990,19 @@ function headline(s, x, y, maxWidth, colour, literal) {
 }
 
 function fitImportedTitle(title, width) {
-    if (layout(title, true).w <= width) {
-        return title;
+    // Don't cache a pixel layout for every possible prefix of long titles.
+    var used = -1, cut = 0;
+    for (var i = 0; i < title.length; i++) {
+        var ch = title.charAt(i);
+        used += ch === " " ? 4 : (GLYPHS[ch] || GLYPHS[ch.toUpperCase()] || GLYPHS["?"]).w + 1;
+        if (used > width) {
+            return title.substring(0, cut) + "...";
+        }
+        if (used + 6 <= width) {
+            cut = i + 1;
+        }
     }
-    var length = title.length;
-    while (length > 1 && layout(title.substring(0, length) + "...", true).w > width) {
-        length--;
-    }
-    return title.substring(0, length) + "...";
+    return title;
 }
 
 // Above the keys in free play: what is being played, what the melody can
@@ -9928,6 +10173,25 @@ function coachText() {
 function coachWhy() {
     return coachFill(coachTask()[3]);
 }
+// In the two-hand exercise keep a gap between the hands if the keyboard
+// allows it. The highest chord tone can otherwise fall just past the edge.
+function coachBass(home) {
+    var bass = LOW_NOTE + (jam.tonic - LOW_NOTE % 12 + 12) % 12;
+    var notes = [bass], gap = 5;
+    for (var i = 0; i < home.length; i++) {
+        var distance = (home[i] - jam.tonic + 12) % 12 || 12;
+        if (distance < 5 && bass + distance + 12 <= HIGH_NOTE) {
+            distance += 12;
+        }
+        if (bass + distance > HIGH_NOTE) {
+            return null;
+        }
+        gap = Math.min(gap, distance);
+        notes.push(bass + distance);
+    }
+    return { notes: notes, gap: gap };
+}
+
 // The keys the task wants next, for the wheel and the keyboard to light;
 // null when the task leaves the choice of notes to the player.
 function coachTargets() {
@@ -9956,6 +10220,10 @@ function coachTargets() {
         }
         if (kind === "bass") {
             out.unshift(48 + jam.tonic);
+            if (out[0] < LOW_NOTE || Math.max.apply(null, out) > HIGH_NOTE) {
+                var shape = coachBass(home);
+                return shape ? shape.notes : [];
+            }
         }
         return out;
     }
@@ -10138,7 +10406,8 @@ function coachTick() {
         }
     } else if (kind === "bass") {
         var above = unique(held.slice(1).map(function (p) { return p % 12; }));
-        if (held.length > home.length && held[0] % 12 === jam.tonic && held[1] - held[0] >= 5 && sameSet(above, home)) {
+        var shape = coachBass(home);
+        if (held.length > home.length && held[0] % 12 === jam.tonic && held[1] - held[0] >= (shape ? shape.gap : 5) && sameSet(above, home)) {
             coachDone();
         }
     } else if (kind === "landing") {
@@ -10392,7 +10661,7 @@ var hover = { x: -1, y: -1, at: -1000 };
 function onidle(x, y) {
     var was = overAdvice();
     hover = { x: x, y: y, at: clock };
-    if (was !== overAdvice()) {
+    if (keyboardMenu || catalogMenu || was !== overAdvice()) {
         mgraphics.redraw();
     }
 }
@@ -10400,7 +10669,7 @@ function onidle(x, y) {
 function onidleout() {
     var was = overAdvice();
     hover = { x: -1, y: -1, at: -1000 };
-    if (was) {
+    if (keyboardMenu || catalogMenu || was) {
         mgraphics.redraw();
     }
 }
@@ -10488,7 +10757,11 @@ function drawJamHint() {
         jamTaskRaw = words;
         jamTaskText = caps(words);
     }
-    paragraph(jamTaskText, TASK_X, y + 12, TASK_W, WHITE, 3);
+    if ((task[0] === "bass" && !jamView.goal.length) || (task[0] === "wide" && HIGH_NOTE - LOW_NOTE < 12)) {
+        label(lang === "en" ? "WIDER RANGE NEEDED" : "НУЖЕН ДИАПАЗОН ШИРЕ", TASK_X, y + 12, 1, ORANGE, LEFT, true);
+    } else {
+        paragraph(jamTaskText, TASK_X, y + 12, TASK_W, WHITE, 3);
+    }
     // how much of it is done, as a row of cells
     var steps = coachProgress();
     if (steps[1] > 0) {
@@ -10511,8 +10784,9 @@ function drawTarget() {
     }
     if (phase === "intro") {
         var widthLimit = TEXT_RIGHT - KX;
-        var title = current.imported ? fitImportedTitle(current.title, widthLimit) : current.title;
-        headline(title, KX, 5, widthLimit, WHITE, current.imported);
+        var literal = current.catalog || current.imported;
+        var title = current.catalog ? catalogTitle(current) : current.title;
+        headline(literal ? fitImportedTitle(title, widthLimit) : title, KX, 5, widthLimit, WHITE, literal);
         var status = progress.done[current.id] > 0 ? "ПРОЙДЕН. ЛУЧШИЙ СЧЁТ: " + progress.done[current.id] : "НАЖМИ СТАРТ ИЛИ ЛЮБУЮ КЛАВИШУ";
         if (current.gen) {
             var runs = (progress.done[current.id] > 0 ? 1 : 0) + (progress.reps[current.id] || 0);
@@ -10588,7 +10862,10 @@ function drawTarget() {
             upcoming.push(steps[i].label);
         }
     }
-    if (upcoming.length > 0 && current.kind !== "tour") {
+    if (s.show.length > 1 && !keyboardVoicing(s)) {
+        label(lang === "en" ? "THIS SHAPE NEEDS A WIDER KEYBOARD RANGE" : "ДЛЯ ЭТОГО ЗАДАНИЯ НУЖЕН ДИАПАЗОН ШИРЕ",
+              KX, 33, 1, ORANGE, LEFT, true);
+    } else if (upcoming.length > 0 && current.kind !== "tour") {
         label("ДАЛЬШЕ: " + upcoming.join(" → "), KX, 33, 1, SLATE, LEFT);
     }
 }
@@ -10605,7 +10882,18 @@ function drawHint() {
         return;
     }
     if (phase === "intro" || phase === "locked") {
-        y = paragraph("ЗАЧЕМ: " + current.why, KX, y, width, SILVER, 3) + 2;
+        if (current.catalog && steps.length) {
+            var detail = lang === "en" ? current.studyEn : current.study;
+            var info = Math.round(current.tempo) + " BPM · " + (lang === "en" ? "NOTES " : "НОТ ") + steps.length;
+            var lines = wrapLines(info + " · " + (detail ? catalogText(detail) : english(current.why)), width);
+            for (var i = 0; i < Math.min(3, lines.length); i++) {
+                label(fitImportedTitle(lines[i], width), KX, y, 1, SILVER, LEFT, true);
+                y += 10;
+            }
+            y += 2;
+        } else {
+            y = paragraph("ЗАЧЕМ: " + current.why, KX, y, width, SILVER, 3) + 2;
+        }
         paragraph("КАК: " + current.hint, KX, y, width, SLATE, 2);
     } else if (phase === "done") {
         var missing = nextStageNeeds();
@@ -10666,10 +10954,452 @@ function drawCompositionsButton() {
     }
 }
 
+// Song Study library. Only the visible rows get pixel layouts. All filters
+// use metadata, so browsing never opens a MIDI file or rebuilds the lesson.
+var catalogMenu = null;
+var catalogClick = { time: -10000 };
+var catalogSelection = null;
+var CATALOG_TOP = 21, CATALOG_ROW = 16, CATALOG_FOOT = 150;
+var CATALOG_SEARCH = 759;
+
+function catalogText(s) {
+    return String(s || "").toUpperCase().replace(/[ÀÁÂÃÄÅ]/g, "A").replace(/[ÈÉÊË]/g, "E")
+        .replace(/[ÌÍÎÏ]/g, "I").replace(/[ÓÒÔÖØÕ]/g, "O").replace(/[ÙÚÛÜ]/g, "U")
+        .replace(/Ç/g, "C").replace(/Ñ/g, "N").replace(/[’‘]/g, "'").replace(/_/g, " ")
+        .replace(/…/g, "...").replace(/♯/g, "#").replace(/♭/g, "b").replace(/[«»“”]/g, '"');
+}
+
+function catalogArtist(item) {
+    return catalogText((lang === "en" && item.artistEn) || item.artist);
+}
+
+function catalogName(item) {
+    return catalogText((lang === "en" && item.nameEn) || item.name || item.title);
+}
+
+function catalogTitle(item) {
+    var artist = catalogArtist(item);
+    return artist && item.name ? artist + " · " + catalogName(item) : catalogName(item);
+}
+
+function catalogSearch(s) {
+    return catalogText(s).replace(/Ё/g, "Е").replace(/[^A-ZА-Я0-9|]/g, "");
+}
+
+function catalogRow(item) {
+    var en = lang === "en";
+    var category = item.imported ? (en ? "MY MIDI" : "МОИ MIDI") : (en ? "ORIGINAL 13" : "ПЕРВЫЕ 13");
+    var title = item.imported ? catalogText(item.title) : item.catalog ? catalogTitle(item) : english(item.title);
+    var artist = catalogArtist(item) || (item.imported ? category : title.split(":")[0]);
+    if (artist === "JMJ") {
+        artist = "JEAN-MICHEL JARRE"; // group the first two studies with the rest of the artist's songs
+    }
+    var name = item.catalog ? catalogName(item) : item.imported ? title : title.replace(/^[^:]+: /, "");
+    var search = [title, item.title, item.name, item.nameEn, artist, item.artist, item.artistEn, item.aliases,
+                  artist === "JEAN-MICHEL JARRE" ? "JMJ" : "", (item.clipNames || []).join("|")].join("|");
+    category = catalogText((en && item.categoryEn) || item.category || category);
+    var listings = [{ category: category, artist: artist }];
+    var extra = item.alsoIn;
+    if (extra) {
+        listings.push({ category: catalogText((en && extra.categoryEn) || extra.category),
+                        artist: catalogArtist(extra) });
+        search += "|" + extra.artist + "|" + extra.artistEn;
+    }
+    return { item: item, category: category, artist: artist, listings: listings,
+        name: name, title: title, search: catalogSearch(search) };
+}
+
+// The first row of each filter always goes back to the unfiltered list.
+function catalogColumn(x, width, heading, field) {
+    return { x: x, width: width, heading: heading, field: field, page: 0, size: field ? 7 : 8, items: [] };
+}
+
+function turnCatalogPage(col, page) {
+    col.pages = Math.max(1, Math.ceil(col.items.length / col.size));
+    col.page = Math.max(0, Math.min(page, col.pages - 1));
+}
+
+function filterCatalog(reveal) {
+    var m = catalogMenu;
+    // Words can be typed in any order, across artist, title and local aliases.
+    var terms = m.query.split(/\s+/).map(catalogSearch);
+    var rows = m.rows;
+    for (var c = 0; c < m.columns.length; c++) {
+        var col = m.columns[c];
+        var keys = {}, options = [], matches = [], active = -1;
+        col.total = rows.length;
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (col.field) {
+                // Keep section and artist paired. The song itself enters the results once.
+                var accept = !m[col.field], previous = null;
+                for (var j = 0; j < row.listings.length; j++) {
+                    var place = row.listings[j];
+                    if (col.field === "artist" && m.category && place.category !== m.category) {
+                        continue;
+                    }
+                    var value = place[col.field];
+                    if (value === previous) {
+                        continue;
+                    }
+                    previous = value;
+                    if (!keys["#" + value]) {
+                        keys["#" + value] = { title: value, count: 0 };
+                        options.push(keys["#" + value]);
+                    }
+                    keys["#" + value].count++;
+                    accept = accept || m[col.field] === value;
+                }
+                if (accept) {
+                    matches.push(row);
+                }
+            } else {
+                var t = 0;
+                while (t < terms.length && row.search.indexOf(terms[t]) >= 0) {
+                    t++;
+                }
+                if (t === terms.length) {
+                    if (row.item === current) {
+                        active = matches.length;
+                    }
+                    matches.push(row);
+                }
+            }
+        }
+        if (col.field === "artist") {
+            options.sort(function (a, b) { return a.title < b.title ? -1 : a.title > b.title ? 1 : 0; });
+        }
+        if (col.field) {
+            active = options.indexOf(keys["#" + m[col.field]]);
+        }
+        col.items = col.field ? options : matches;
+        turnCatalogPage(col, reveal && active >= 0 ? Math.floor(active / col.size) : col.field ? col.page : 0);
+        rows = matches;
+    }
+}
+
+// An on-screen keyboard works inside Live even when it owns the PC keys.
+function catalogKeyboard(cyrillic) {
+    var m = catalogMenu, x = CATALOG_SEARCH;
+    m.cyrillic = cyrillic;
+    var lines = cyrillic ? ["1234567890", "ЙЦУКЕНГШЩЗХ", "ФЫВАПРОЛДЖЭ", "ЯЧСМИТЬБЮЪ"]
+                         : ["1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"];
+    m.keys = [
+        [[x + 112, 5, 85, 15], lang === "en" ? "RESET ALL" : "СБРОСИТЬ", "reset"],
+        [[x + 163, 24, 34, 19], "<-", "erase"],
+        [[x, 142, 41, 21], "EN", "en"], [[x + 44, 142, 41, 21], "RU", "ru"],
+        [[x + 88, 142, 109, 21], lang === "en" ? "SPACE" : "ПРОБЕЛ", " "]
+    ];
+    for (var r = 0; r < lines.length; r++) {
+        var line = lines[r];
+        for (var i = 0; i < line.length; i++) {
+            m.keys.push([[x + (11 - line.length) * 9 + i * 18, 48 + r * 23, 16, 20], line.charAt(i), line.charAt(i)]);
+        }
+    }
+}
+
+function openCatalog() {
+    if (tunePlay) {
+        stopPreview();
+    }
+    ribbonDrag = null;
+    var en = lang === "en";
+    var saved = catalogSelection && catalogSelection.id === current.id && catalogSelection.lang === lang
+        ? catalogSelection : {};
+    catalogMenu = {
+        rows: COMPOSITIONS.map(catalogRow),
+        columns: [catalogColumn(5, 164, en ? "SECTIONS" : "РАЗДЕЛЫ", "category"),
+                  catalogColumn(174, 191, en ? "ARTISTS" : "ИСПОЛНИТЕЛИ", "artist"),
+                  catalogColumn(370, 382, en ? "SONGS" : "КОМПОЗИЦИИ", "")],
+        category: saved.category || "", artist: saved.artist || "", query: saved.query || ""
+    };
+    catalogKeyboard(!!saved.cyrillic);
+    filterCatalog(true);
+    if (saved.id && !catalogMenu.columns[2].items.length) {
+        // A previous filter may no longer apply to the updated library.
+        catalogSelection = null;
+        catalogMenu.category = catalogMenu.artist = catalogMenu.query = "";
+        filterCatalog(true);
+    }
+}
+
+function catalogColumnAt(x) {
+    for (var i = 0; i < catalogMenu.columns.length; i++) {
+        var col = catalogMenu.columns[i];
+        if (x >= col.x && x < col.x + col.width) {
+            return col;
+        }
+    }
+    return null;
+}
+
+function catalogEntry(col, r) {
+    if (col.field && r === 0) {
+        return { title: "", count: col.total };
+    }
+    return col.items[col.page * col.size + r - (col.field ? 1 : 0)];
+}
+
+function chooseCatalogEntry(x, y) {
+    var m = catalogMenu;
+    var col = catalogColumnAt(x);
+    if (inside(BUTTONS.compositions, x, y)) {
+        catalogMenu = null;
+    } else if (col && y >= CATALOG_FOOT && y < CATALOG_FOOT + 15) {
+        var dx = x - col.x;
+        turnCatalogPage(col, dx < 24 ? col.page - 1 : dx >= col.width - 24 ? col.page + 1
+            : Math.floor((dx - 24) * col.pages / (col.width - 48)));
+    } else if (col && y >= CATALOG_TOP && y < CATALOG_TOP + 8 * CATALOG_ROW) {
+        var entry = catalogEntry(col, Math.floor((y - CATALOG_TOP) / CATALOG_ROW));
+        if (entry && col.field) {
+            m[col.field] = entry.title;
+            if (col.field === "category") {
+                m.artist = "";
+                m.columns[1].page = 0;
+            }
+            filterCatalog(false);
+        } else if (entry) {
+            catalogSelection = { id: entry.item.id, lang: lang, category: m.category, artist: m.artist,
+                                 query: m.query, cyrillic: m.cyrillic };
+            selectLesson(entry.item);
+        }
+    } else {
+        for (var i = 0; i < m.keys.length; i++) {
+            var key = m.keys[i];
+            if (inside(key[0], x, y)) {
+                var value = key[2];
+                if (value === "en" || value === "ru") {
+                    catalogKeyboard(value === "ru");
+                    return;
+                }
+                if (value === "reset") {
+                    m.category = m.artist = m.query = "";
+                    m.columns[0].page = m.columns[1].page = 0;
+                } else if (value === "erase") {
+                    m.query = m.query.slice(0, -1);
+                } else if (m.query.length < 40 && (value !== " " || (m.query && m.query.slice(-1) !== " "))) {
+                    m.query += value;
+                }
+                filterCatalog(false);
+                return;
+            }
+        }
+    }
+}
+
+function drawCatalogColumn(col) {
+    var x = col.x, w = col.width, m = catalogMenu;
+    var songs = !col.field;
+    var accent = songs ? YELLOW : CYAN;
+    label(col.heading, x + 5, 8, 1, accent, LEFT, true);
+    label(String(col.items.length), x + w - 5, 8, 1, accent, RIGHT);
+    px(x, 18, w, 1, songs ? ORANGE_DIM : TEAL);
+    for (var r = 0; r < 8; r++) {
+        var y = CATALOG_TOP + CATALOG_ROW * r;
+        var entry = catalogEntry(col, r);
+        var selected = entry && (songs ? entry.item === current : m[col.field] === entry.title);
+        var hot = entry && inside([x, y, w, CATALOG_ROW - 1], hover.x, hover.y);
+        px(x, y, w, CATALOG_ROW - 1, hot ? STEEL : selected ? NAVY : NIGHT);
+        if (!entry) {
+            if (songs && r === 0) {
+                label(lang === "en" ? "NO MATCHES" : "НИЧЕГО НЕ НАЙДЕНО", x + 7, y + 4, 1, ORANGE, LEFT, true);
+            }
+            continue;
+        }
+        if (selected) {
+            flush(); // selected background comes after yellow in the batch palette
+            px(x, y, 3, CATALOG_ROW - 1, accent);
+        }
+        var title = songs && m.artist ? entry.name : entry.title || (lang === "en" ? "ALL" : "ВСЕ");
+        label(fitImportedTitle(title, w - 40), x + 7, y + 4, 1, selected ? accent : WHITE, LEFT, true);
+        label(String(songs ? entry.item.index + 1 : entry.count), x + w - 5, y + 4, 1, selected ? accent : SILVER, RIGHT);
+    }
+    var y0 = CATALOG_FOOT;
+    var prev = [x, y0, 23, 14], next = [x + w - 23, y0, 23, 14];
+    buttonBody(prev, false);
+    buttonBody(next, false);
+    flush();
+    buttonCaption(prev, "<", col.page > 0);
+    buttonCaption(next, ">", col.page + 1 < col.pages);
+    label((col.page + 1) + "/" + col.pages, x + w / 2, y0 + 1, 1, SILVER, CENTER);
+    if (col.pages > 1) {
+        var length = w - 48;
+        var mark = Math.max(4, Math.round(length / col.pages));
+        px(x + 24, y0 + 11, length, 2, STEEL);
+        px(x + 24 + Math.round((length - mark) * col.page / (col.pages - 1)), y0 + 11, mark, 2, accent);
+    }
+}
+
+function drawCatalog() {
+    var m = catalogMenu, x = CATALOG_SEARCH;
+    drawCompositionsButton();
+    for (var c = 0; c < m.columns.length; c++) {
+        drawCatalogColumn(m.columns[c]);
+    }
+    label(lang === "en" ? "SEARCH" : "ПОИСК", x + 3, 8, 1, CYAN, LEFT, true);
+    px(x, 24, 160, 19, NIGHT);
+    px(x, 42, 160, 1, TEAL);
+    var query = m.query.slice(-21);
+    label(query || (lang === "en" ? "ARTIST OR TITLE" : "ИМЯ ИЛИ НАЗВАНИЕ"), x + 4, 30, 1, query ? WHITE : SILVER, LEFT, true);
+    var i;
+    for (i = 0; i < m.keys.length; i++) {
+        var key = m.keys[i];
+        buttonBody(key[0], key[2] === (m.cyrillic ? "ru" : "en") || inside(key[0], hover.x, hover.y));
+    }
+    flush();
+    for (i = 0; i < m.keys.length; i++) {
+        var rect = m.keys[i][0];
+        label(m.keys[i][1], rect[0] + rect[2] / 2, rect[1] + Math.floor((rect[3] - 9) / 2), 1, WHITE, CENTER, true);
+    }
+    flush();
+}
+
+// The settings screen has its own preview. Only Apply changes the lesson.
+var SETUP_X = 262;
+var KEYBOARD_SHIFTS = [-12, -1, 1, 12];
+var KEYBOARD_CONTROLS = {
+    shifts: [[262, 125, 52, 26], [320, 125, 52, 26], [614, 125, 52, 26], [672, 125, 52, 26]],
+    learn: [752, 33, 207, 26],
+    cancel: [752, 125, 91, 26],
+    apply: [849, 125, 110, 26]
+};
+
+function presetRect(index) {
+    return [18 + index % 4 * 55, 61 + Math.floor(index / 4) * 32, 50, 26];
+}
+
+function previewKeyboard(low, high) {
+    var m = keyboardMenu;
+    if (validKeyboard(low, high)) {
+        m.layout = pianoGeometry(low, high, SETUP_X);
+        m.learning = m.tooShort = m.learned = false;
+        m.first = -1;
+    }
+}
+
+function keyboardClick(x, y) {
+    var m = keyboardMenu, p = m.layout, controls = KEYBOARD_CONTROLS;
+    var i;
+    for (i = 0; i < KEYBOARD_PRESETS.length; i++) {
+        if (inside(presetRect(i), x, y)) {
+            var preset = KEYBOARD_PRESETS[i];
+            previewKeyboard(preset[1], preset[1] + preset[0] - 1);
+            return;
+        }
+    }
+    for (i = 0; i < KEYBOARD_SHIFTS.length; i++) {
+        if (inside(controls.shifts[i], x, y)) {
+            previewKeyboard(p.low + KEYBOARD_SHIFTS[i], p.high + KEYBOARD_SHIFTS[i]);
+            return;
+        }
+    }
+    if (inside(controls.learn, x, y)) {
+        m.learning = true;
+        m.learned = m.tooShort = false;
+        m.first = -1;
+    } else if (inside(controls.cancel, x, y)) {
+        keyboardMenu = null;
+    } else if (inside(controls.apply, x, y) && !m.learning) {
+        keyboardMenu = null;
+        saveProgress({ low: p.low, high: p.high });
+    }
+}
+
+function keyboardInput(pitch, velocity) {
+    var m = keyboardMenu;
+    if (velocity === 0) {
+        delete m.down[pitch];
+    } else if (pitch >= 0 && pitch <= 127 && !m.down[pitch]) {
+        m.down[pitch] = LIME;
+        if (m.learning) {
+            if (m.first < 0) {
+                m.first = pitch;
+                m.tooShort = false;
+            } else if (Math.abs(m.first - pitch) < 11) {
+                m.first = -1;
+                m.tooShort = true;
+            } else {
+                previewKeyboard(Math.min(m.first, pitch), Math.max(m.first, pitch));
+                m.learned = true;
+            }
+        }
+    }
+    mgraphics.redraw();
+}
+
+function setupButton(rect, caption, selected, enabled) {
+    buttonBody(rect, enabled && (selected || inside(rect, hover.x, hover.y)));
+    flush();
+    label(caption, rect[0] + rect[2] / 2, rect[1] + 9, 1,
+          !enabled ? SLATE : selected ? YELLOW : WHITE, CENTER, true);
+}
+
+function drawKeyboardMenu() {
+    var m = keyboardMenu, p = m.layout, controls = KEYBOARD_CONTROLS;
+    var en = lang === "en", centre = SETUP_X + KEYBOARD_W / 2, right = SETUP_X + KEYBOARD_W;
+    var span = p.high - p.low, count = span + 1;
+    var i;
+    px(245, 14, 1, 140, STEEL);
+    px(739, 14, 1, 140, STEEL);
+    label(en ? "MIDI KEYBOARD" : "MIDI-КЛАВИАТУРА", 18, 14, 2, CYAN, LEFT, true);
+    label(en ? "NUMBER OF KEYS" : "КОЛИЧЕСТВО КЛАВИШ", 18, 41, 1, SILVER, LEFT, true);
+    for (i = 0; i < KEYBOARD_PRESETS.length; i++) {
+        var size = KEYBOARD_PRESETS[i][0];
+        setupButton(presetRect(i), String(size), size === count, true);
+    }
+
+    var length = Math.floor(span / 12) + (en ? " OCT." : " ОКТ.");
+    if (span % 12) {
+        length = (span < 12 ? "" : length + " + ") + span % 12 + (en ? " ST" : " ПОЛУТ.");
+    }
+    label((en ? "KEYS " : "КЛАВИШ ") + count + "   /   " + length, centre, 12, 2, YELLOW, CENTER, true);
+    label(NOTE_NAMES[p.low % 12] + "   MIDI " + p.low, SETUP_X, 32, 1, SILVER, LEFT, true);
+    label(NOTE_NAMES[p.high % 12] + "   MIDI " + p.high, right, 32, 1, SILVER, RIGHT, true);
+    drawPiano(p, m.down);
+    for (i = 0; i < KEYBOARD_SHIFTS.length; i++) {
+        var delta = KEYBOARD_SHIFTS[i];
+        setupButton(controls.shifts[i], (delta > 0 ? "+" : "") + delta, false, validKeyboard(p.low + delta, p.high + delta));
+    }
+    label(en ? "SHIFT RANGE IN SEMITONES" : "СДВИГ ДИАПАЗОНА В ПОЛУТОНАХ", centre, 134, 1, SILVER, CENTER, true);
+
+    var cx = controls.learn[0] + controls.learn[2] / 2;
+    label(en ? "CUSTOM RANGE" : "СВОЙ ДИАПАЗОН", cx, 14, 1, CYAN, CENTER, true);
+    setupButton(controls.learn, en ? "LEARN" : "ПО КРАЯМ", m.learning, true);
+    var line1 = en ? "CLICK LEARN, THEN PLAY" : "НАЖМИ ПО КРАЯМ, ЗАТЕМ";
+    var line2 = en ? "THE TWO OUTERMOST KEYS" : "СЫГРАЙ ДВЕ КРАЙНИЕ КЛАВИШИ";
+    if (m.learned) {
+        line1 = en ? "RANGE DETECTED" : "ДИАПАЗОН ОПРЕДЕЛЁН";
+        line2 = en ? "PLAY TO CHECK, THEN APPLY" : "ПРОВЕРЬ КЛАВИШИ И ПРИМЕНИ";
+    } else if (m.learning) {
+        line1 = m.tooShort ? (en ? "MINIMUM 12 KEYS" : "МИНИМУМ 12 КЛАВИШ")
+            : m.first < 0 ? (en ? "STEP 1 / 2" : "ШАГ 1 / 2") : (en ? "STEP 2 / 2" : "ШАГ 2 / 2") + "   MIDI " + m.first;
+        line2 = m.first < 0 ? (en ? "PLAY EITHER OUTERMOST KEY" : "НАЖМИ ЛЮБУЮ КРАЙНЮЮ КЛАВИШУ")
+                            : (en ? "PLAY THE OTHER OUTERMOST KEY" : "НАЖМИ ДРУГУЮ КРАЙНЮЮ КЛАВИШУ");
+    }
+    label(line1, cx, 78, 1, m.tooShort ? ORANGE : m.learned ? LIME : m.learning ? YELLOW : SILVER, CENTER, true);
+    label(line2, cx, 94, 1, WHITE, CENTER, true);
+    setupButton(controls.cancel, en ? "CANCEL" : "ОТМЕНА", false, true);
+    setupButton(controls.apply, en ? "APPLY" : "ПРИМЕНИТЬ", true, !m.learning);
+    flush();
+}
+
 // The choice of the language: the one on the screen is bright.
 function languageChoice() {
     label("RU", PX, 160, 1, lang === "ru" ? YELLOW : SLATE, LEFT);
     label("EN", PX + 18, 160, 1, lang === "en" ? YELLOW : SLATE, LEFT);
+    var rect = BUTTONS.keyboard, x = rect[0], y = rect[1];
+    px(x, y, rect[2], rect[3], STEEL);
+    flush();
+    for (var i = 0; i < 5; i++) {
+        px(x + 4 + i * 4, y + 2, 3, 8, WHITE);
+    }
+    flush();
+    for (i = 0; i < 4; i++) {
+        if (i !== 2) {
+            px(x + 6 + i * 4, y + 2, 2, 5, INK);
+        }
+    }
+    label(String(HIGH_NOTE - LOW_NOTE + 1), x + 37, y + 3, 1, CYAN, CENTER, true);
 }
 
 function setLanguage(next) {
@@ -10758,6 +11488,7 @@ function drawPanel() {
         buttonBody(BUTTONS.loopFragment, fragmentLoop);
     }
     if (songs) {
+        buttonBody(BUTTONS.catalog, true);
         buttonBody(BUTTONS.importMidi, false);
     }
     buttonBody(BUTTONS.prev, false);
@@ -10788,15 +11519,19 @@ function drawPanel() {
     }
 
     if (songs) {
-        label("КОМПОЗИЦИИ", PX + PW / 2, 8, 1, YELLOW, CENTER);
+        for (var bar = 0; bar < 3; bar++) {
+            px(PX + 8, 7 + bar * 3, 9, 1, YELLOW);
+        }
+        label(lang === "en" ? "LIBRARY" : "КАТАЛОГ", PX + BUTTONS.catalog[2] / 2, 7, 1, YELLOW, CENTER, true);
     } else {
         label("СТУПЕНЬ " + (current.group + 1) + "/" + GROUPS.length, PX + PW / 2, 4, 1, SLATE, CENTER);
         label(group.title, PX + PW / 2, 13, 1, groupOpen(current.group) ? YELLOW : RED, CENTER);
     }
     label((songs ? "" : "УРОК ") + (current.index + 1) + "/" + entries.length, PX + PW / 2, 38, 1, SLATE, CENTER);
-    var lines = current.imported ? [fitImportedTitle(current.title, PW)] : wrap(current.title, PW);
+    var lines = current.imported ? [fitImportedTitle(current.title, PW)] : current.catalog
+        ? [fitImportedTitle(catalogArtist(current), PW), fitImportedTitle(catalogName(current), PW)] : wrap(current.title, PW);
     for (var n = 0; n < lines.length && n < 2; n++) {
-        label(lines[n], PX, 51 + n * 10, 1, phase === "locked" ? SLATE : WHITE, LEFT, current.imported);
+        label(lines[n], PX, 51 + n * 10, 1, phase === "locked" ? SLATE : WHITE, LEFT, current.catalog || current.imported);
     }
 
     // One block per step: done, current, still ahead.
@@ -14672,6 +15407,14 @@ function paint() {
     }
     px(0, 0, W, H, INK);
     flush();
+    if (keyboardMenu) {
+        drawKeyboardMenu();
+        return;
+    }
+    if (catalogMenu) {
+        drawCatalog();
+        return;
+    }
     drawWheel();
     drawKeyboard();
     drawTarget();
